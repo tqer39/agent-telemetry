@@ -15,9 +15,18 @@
   ],
   "packageRules": [
     {
-      "description": "dev-standards generates these workflows; editing them here makes standards:prepare fail",
-      "matchFileNames": [".github/workflows/dev-standards*.yml"],
+      "description": "dev-standards の生成物は state.json と照合されるので、直接は更新しない",
+      "matchFileNames": [
+        "mise.toml",
+        ".github/workflows/dev-standards.yml",
+        ".github/workflows/dev-standards-version-lag.yml"
+      ],
       "enabled": false
+    },
+    {
+      "description": "正本の更新後に dev-standards の再生成が必要なので、自動マージしない",
+      "matchFileNames": [".standards/mise.project.toml"],
+      "automerge": false
     },
     {
       "description": "js-yaml 3 CLI requires argparse v1 compatibility, removed in v3",
