@@ -42,7 +42,7 @@ jobs:
               assert expected['exists'] and target.read_bytes() == expected['content'].encode(), name
           PYTHON
       - name: Check canonical sources with pinned CLI
-        run: mise exec go@1.27.4 -- go run github.com/tqer39/dev-standards/cmd/dev-standards@v0.4.39 check --repo .
+        run: mise exec go@1.27.4 -- go run github.com/tqer39/dev-standards/cmd/dev-standards@v0.4.41 check --repo .
       - run: mise run lint
       - run: mise run format:check
       - run: mise run test
@@ -63,4 +63,4 @@ jobs:
         run: mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github/workflows/dev-standards.yml .github/workflows/dev-standards-version-lag.yml
       - name: Scan the working tree for secrets
         if: ${{ !cancelled() }}
-        run: mise exec aqua:betterleaks/betterleaks@1.10.1 -- betterleaks dir --no-banner --verbose --redact --unsafe-auto-load-config .
+        run: mise exec aqua:betterleaks/betterleaks@1.10.1 -- betterleaks dir --no-banner --redact --unsafe-auto-load-config --report-format template --report-template <(printf '%s' '{{range .}}{{toJSON .File}}:{{.StartLine}} {{.RuleID}}{{"\n"}}{{end}}') --report-path - .
