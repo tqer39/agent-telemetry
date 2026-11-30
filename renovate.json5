@@ -19,6 +19,7 @@
       "matchFileNames": [
         "mise.toml",
         ".github/workflows/dev-standards.yml",
+        ".github/workflows/dev-standards-dependabot-alerts.yml",
         ".github/workflows/dev-standards-version-lag.yml"
       ],
       "enabled": false

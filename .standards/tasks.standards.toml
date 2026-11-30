@@ -24,14 +24,17 @@ depends = ["standards:check", "lint", "format:check", "test", "build"]
 ["standards:check"]
 run = "./.standards/cache/dev-standards check"
 run_windows = '.\.standards\cache\dev-standards.exe check'
+depends = ["standards:runtime-check"]
 
 ["standards:plan"]
 run = "./.standards/cache/dev-standards plan"
 run_windows = '.\.standards\cache\dev-standards.exe plan'
+depends = ["standards:runtime-check"]
 
 ["standards:verify"]
 run = "./.standards/cache/dev-standards verify"
 run_windows = '.\.standards\cache\dev-standards.exe verify'
+depends = ["standards:runtime-check"]
 
 ["standards:version"]
 description = "ロックに記録した dev-standards の適用版を表示"
@@ -40,11 +43,29 @@ run = """{% set lock = read_json(path='.standards/lock.json') %}{% if lock.versi
 ["standards:prepare"]
 run = "./.standards/cache/dev-standards prepare"
 run_windows = '.\.standards\cache\dev-standards.exe prepare'
+depends = ["standards:runtime-check"]
 
 ["standards:finish"]
 run = "./.standards/cache/dev-standards finish"
 run_windows = '.\.standards\cache\dev-standards.exe finish'
+depends = ["standards:runtime-check"]
 
 ["standards:feedback"]
 run = "./.standards/cache/dev-standards feedback"
 run_windows = '.\.standards\cache\dev-standards.exe feedback'
+depends = ["standards:runtime-check"]
+
+
+["standards:runtime-check"]
+hide = true
+run = "{% set lock = read_json(path='.standards/lock.json') %}{% if lock.version is matching(pat=\"^[0-9]+[.][0-9]+[.][0-9]+$\") and lock.bundleSha256 is matching(pat=\"^[0-9a-f]{64}$\") %}actual=$(./.standards/cache/dev-standards version 2>/dev/null) || actual=''\nif [ \"$actual\" != 'dev-standards {{ lock.version }} bundle={{ lock.bundleSha256 }}' ]; then\n  if ./.standards/cache/dev-standards runtime-check >/dev/null 2>&1; then exit 0; fi\n  echo '採用版の CLI を選択できません。mise run standards:cache-install を実行してください。' >&2\n  exit 1\nfi{% else %}echo 'ロックの識別子が不正です。' >&2; exit 1{% endif %}"
+run_windows = "powershell -NoProfile -Command \"{% set lock = read_json(path='.standards/lock.json') %}{% if lock.version is matching(pat=\"^[0-9]+[.][0-9]+[.][0-9]+$\") and lock.bundleSha256 is matching(pat=\"^[0-9a-f]{64}$\") %}$actual = & .\\.standards\\cache\\dev-standards.exe version 2>$null; if ($LASTEXITCODE -ne 0 -or $actual -cne 'dev-standards {{ lock.version }} bundle={{ lock.bundleSha256 }}') { & .\\.standards\\cache\\dev-standards.exe runtime-check *> $null; if ($LASTEXITCODE -eq 0) { exit 0 }; [Console]::Error.WriteLine('採用版の CLI を選択できません。mise run standards:cache-install を実行してください。'); exit 1 }{% else %}exit 1{% endif %}\""
+
+["standards:cache-install"]
+description = "設定を変更せずロックの採用版の CLI をキャッシュへ配置"
+tools = { go = "1.27.4" }
+run = """{% set lock = read_json(path='.standards/lock.json') %}{% if lock.version is matching(pat="^[0-9]+[.][0-9]+[.][0-9]+$") %}go run github.com/tqer39/dev-standards/cmd/dev-standards@v{{ lock.version }} install-runtime --repo .{% else %}exit 2{% endif %}"""
+
+["standards:install"]
+description = "ロックの採用版の CLI をキャッシュへ配置"
+depends = ["standards:cache-install"]

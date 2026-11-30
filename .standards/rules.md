@@ -16,6 +16,7 @@ GitHub Actions を使うリポジトリでは、すべてのワークフロー�
 対策は、`zizmor` の判定項目と、人が確認する項目に分かれる。
 
 <!-- cspell:words artipacked zizmor betterleaks -->
+<!-- cspell:words zizmorcore -->
 
 #### zizmor が判定する項目（CORE-ACTIONS-SECURITY）
 
@@ -33,9 +34,76 @@ GitHub Actions を使うリポジトリでは、すべてのワークフロー�
 版を固定した zizmor を `--offline --min-severity medium` で実行する。
 必須チェックのジョブ（`workflow-result` または `standards-check`）はこのジョブの成功を待ち、失敗すると必須チェックも失敗する。
 
-このジョブは、dev-standards が生成する `dev-standards.yml` と `dev-standards-version-lag.yml` だけを検査する。
-利用先が書いたワークフローは対象にしない。
-既存のワークフローに指摘が残る利用先で、採用版の更新と同時に CI が失敗するのを避ける。
+このジョブは `.github/workflows` 全体を検査し、medium 以上の指摘を警告として報告する。
+既存の指摘が残る利用先でも採用版を更新できるよう、全体の指摘だけでは必須チェックを失敗にしない。
+ツールの起動・検査エラーは失敗にする。
+生成する `dev-standards.yml`、`dev-standards-version-lag.yml` と `dev-standards-dependabot-alerts.yml` は別に検査し、従来どおり指摘でも失敗にする。
+
+両方の監査は zizmor と起動コマンドの標準出力・標準エラーを破棄し、結果の固定文だけを表示する。
+生の診断はソースの行を含み、同じ行にある別の値も公開ログに再掲しうる。
+ファイル名や診断のメタデータにも値が入り得るため、それらも転記しない。
+全体監査の指摘は固定の warning、起動・監査エラーは固定文と非ゼロ終了で通知する。
+生成物３本は指摘でも非ゼロ終了を維持する。詳細は信頼できるローカル環境の非公開端末で確認し、
+出力を CI・Issue・PR・artifact に貼らない。後続の secret 検査は既に出たログを消せない。
+利用先が独自の CI やタスクで監査する場合も、標準出力・標準エラーを破棄し、固定文と終了コードで通知する。
+ツール取得の失敗も同じ扱いにするため、公開ログだけでは取得・設定・監査のどこが原因かは分からない。
+ランナー固有の障害はローカルで再現できない場合もある。
+
+信頼した作業ツリーの非公開端末で、CI と同じ固定版・対象を確認するには次を実行する。
+この出力には値が含まれ得るため、公開先へ転記しない。
+
+生成物３本の必須監査:
+
+```sh
+mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github/workflows/dev-standards.yml .github/workflows/dev-standards-version-lag.yml .github/workflows/dev-standards-dependabot-alerts.yml
+```
+
+全ワークフローの監査:
+
+```sh
+mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github/workflows
+```
+
+dev-standards 自身や、複合アクションも含む `.github` 全体の必須監査:
+
+```sh
+mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github
+```
+
+既存の独自監査では、必須の失敗判定を維持したまま、生の診断を破棄して固定通知に切り替える。
+この移行は利用先の CI の正本で行い、`check` の成功だけで出力保護が済んだと判断しない。
+
+#### actionlint 1.7.12 との互換性（CORE-ACTIONS-SECURITY）
+
+dev-standards 本体と生成 CI は actionlint を実行しない。
+利用先で別に実行する actionlint 1.7.12 は、GitHub が対応する `vulnerability-alerts: read` を未認識として失敗する。
+対応版への更新を確認するか、既存の `.github/actionlint.yaml` または `.github/actionlint.yml` に、
+次のファイルと診断だけに限定した互換性設定を追加する。既存の設定を保持し、同名のファイルを新規生成して上書きしない。
+
+```yaml
+paths:
+  .github/workflows/dev-standards-dependabot-alerts.yml:
+    ignore:
+      - '^unknown permission scope "vulnerability-alerts"\.'
+```
+
+`paths` が既にあればその中へ追加し、同じ対象パスが既にあれば既存の `ignore` に追記する。
+permissions 全体や全ワークフローを除外せず、別の権限の誤記・別ファイルの診断は失敗のまま維持する。
+この設定は権限を増やさない。`vulnerability-alerts: read` の固定、生成物の再生成照合と zizmor の必須監査も維持する。
+利用先の CI とローカルで同じ設定を読み、対応版で診断が消えたらこの互換性設定を外す。
+dev-standards は利用先が所有する actionlint 設定を自動変更しない。採用版の更新前に利用先で整える。
+
+設定形式は [actionlint 1.7.12 の公式文書](https://github.com/rhysd/actionlint/blob/v1.7.12/docs/config.md)を参照する。
+
+#### 検査ツールのキャッシュ（CORE-ACTIONS-SECURITY）
+
+検査ツールの配置先とキャッシュキーはプロジェクトのツールから分離する。
+キーには OS、CPU、mise、zizmor、betterleaks の版を含め、前方一致の復元は使わない。
+Actions が部分一致で復元したキャッシュは、ツールを起動する前に破棄する。
+キャッシュの保存は検査に成功した既定ブランチへの push だけとし、PR は復元だけを行う。
+タグでは復元しない。リリースや secret を扱うジョブで、このキャッシュを共有しない。
+`ci.nodePreflight` を設定した利用先では、キャッシュを禁止する既存の安全性検査を維持するため、
+検査ツールのキャッシュを生成しない。
 
 #### 人が確認する項目（CORE-ACTIONS-SECURITY）
 
@@ -48,9 +116,10 @@ zizmor の成功だけでは判断できないので、ワークフローを追�
   脆弱性の修正は待機の対象から外す。
 - zizmor の指摘を `.github/zizmor.yml` や `# zizmor: ignore[...]` で除外する場合は、除外する理由。
 - 利用先が書いたワークフローも、「zizmor が判定する項目」を満たすこと。
-  次の節の条件を満たして自動判定に移すまでは、人が照合する。
+  全体検査の警告が出たら非公開のローカル端末で詳細を確認し、指摘を修正するか、残す根拠をレビューする。
+  全体検査が必須になるまでは、警告の有無にかかわらず全差分を人が照合する。
 
-#### 検査を利用先の全ワークフローへ広げる条件（CORE-ACTIONS-SECURITY）
+#### 全ワークフローの検査を必須にする条件（CORE-ACTIONS-SECURITY）
 
 利用先は、次の条件を満たしてから、自分の CI で `.github` 全体を検査する。
 共通 CI は生成物なので、直接編集して対象を広げない。
@@ -59,7 +128,8 @@ zizmor の成功だけでは判断できないので、ワークフローを追�
   意図して残す指摘は、理由とともに除外を設定してある。
 - zizmor の版を `mise.toml` などで固定し、Renovate の待機期間を経て更新する。
 
-共通 CI の対象を `.github` 全体へ広げるのは、共通 CI を持つすべての利用先で 1 つ目の条件を確認した後にする。
+共通 CI の全体検査を必須の失敗判定へ変えるのは、共通 CI を持つすべての利用先で 1 つ目の条件を確認した後にする。
+既に全体検査を必須にしている利用先は、そのジョブを維持する。共通 CI の警告検査で置き換えると検査が弱まる。
 共通 CI を持たない利用先には `supply-chain` ジョブが届かないので、同じ検査を自分の CI で実行する。
 
 #### secret の検査（CORE-ACTIONS-SECURITY）
@@ -67,20 +137,54 @@ zizmor の成功だけでは判断できないので、ワークフローを追�
 `supply-chain` ジョブは、版を固定した betterleaks で作業ツリーの secret も検査する。
 過去の誤検知を拾わないよう、全履歴は対象にしない。
 
-ジョブは、検出したファイル、行、ルール ID だけをログに表示する。値は表示しない。
-このため、betterleaks の `--verbose` は使わない。
-betterleaks 1.10.1 の `--verbose` は検出した行を表示し、`--redact` はその検出の値だけを伏せる。
-同じ行に別の secret があると、その値はそのままログに残る。公開リポジトリの CI のログは、誰でも読める。
-ジョブは、報告のテンプレート（`--report-format template`）で場所だけを出力する。
-利用先が自分の CI やタスクで betterleaks を実行するときも、`--verbose` を付けない。
+ジョブは、成功・失敗の固定文だけを表示し、betterleaks とツール起動の標準出力・標準エラーを破棄する。
+検出結果のテンプレートでファイル名やルール ID だけに絞っても、それ自体に秘密情報が含まれうる。
+不正な正規表現の診断も値を含むため、`--redact` だけには頼らない。
+失敗時は検出と設定・起動エラーをログから区別できないが、非ゼロ終了は維持する。
+詳細は信頼できるローカル環境の非公開端末で調べ、出力を CI・Issue・PR・artifact に貼らない。
+利用先が自分の CI やタスクで実行する場合も同じ扱いにし、`--verbose` を付けない。
+公開ログの秘匿はこの検査コマンドの出力に限る。別のタスク・シェルの追跡出力・利用先が改変した
+ワークフローやツールからの漏出までは防げない。実際の secret を公開リポジトリに置かない。
+
+非公開端末で詳細を調べるときは、信頼した作業ツリーに対して
+`mise exec aqua:betterleaks/betterleaks@1.10.1 -- betterleaks dir --no-banner --redact --unsafe-auto-load-config --report-format json --report-path /非公開の保存先/report.json .`
+を実行する。保存先は先に権限を制限して作り、`umask 077` を設定する。
+JSON にはファイル名、ルール ID、行の内容が含まれうる。診断も秘密として扱い、調査後に報告ファイルを削除する。
 
 - 実際の secret を検出した場合は、除外せず、先に失効と差し替えを行う。
 - 文書の例やテストの固定値などの誤検知は、リポジトリのルートの `.betterleaks.toml` か、
   該当行の `betterleaks:allow` コメントで除外する。`.betterleaks.toml` があれば、ジョブはそれを読み込む。
 - `.betterleaks.toml` には、`[extend]` の `useDefault = true` を必ず書く。
   これがない設定は既定のルールを置き換えるので、除外だけを書くと何も検出しなくなる。
-- 除外は検査対象の PR 自身が追加できる。除外を追加・変更する PR では、対象が実際の secret でないことをレビューで確認する。
-  `useDefault = true` が残っていることも確認する。
+- 共通 CI は既存の除外を維持するため `--unsafe-auto-load-config` を使う。
+  `.betterleaks.toml` がなければ `.gitleaks.toml` も読みうる。
+  PR 自身が検出ルールを置き換えたり検出を除外したりできるので、CI の成功だけでマージしない。
+- 設定ファイル、`extend` で参照するファイル、`.betterleaksignore`、`.gitleaksignore`、`betterleaks:allow` と
+  `gitleaks:allow` コメント、検査ワークフローの変更は、必ず差分レビューの対象にする。
+  除外対象が実際の secret でないこと、`useDefault = true`、除外の範囲、追加ルールを確認する。
+  設定変更と secret の追加を同じ PR に入れて検出を回避する変更を受け入れない。
+  betterleaks 1.10.1 は `.betterleaksignore` を優先し、なければ `.gitleaksignore` を読む。
+  fingerprint の追加・変更・削除もレビューし、片方のファイルだけを保護しない。
+- 次の CODEOWNERS の例を利用先の `.github/CODEOWNERS` に既存設定を保持して追加する。
+  `@security-team` は実際のレビュー担当へ置き換え、ブランチ保護で code owner のレビューを必須にする。
+  行内除外は任意のファイルに書けるため、この例だけで全件を機械的に保護できるわけではない。
+  全差分で除外コメントも確認する。設定の所有者だけを自動判定する仕組みは今回追加しない。
+
+```text
+/.betterleaks.toml @security-team
+/.gitleaks.toml @security-team
+/.betterleaksignore @security-team
+/.gitleaksignore @security-team
+/.github/CODEOWNERS @security-team
+```
+
+参照先の設定も CODEOWNERS に追加する。生成 CI の変更は既存のレビュー手順で確認し、
+設定変更のない通常の版更新に、新しい code owner 承認ゲートを追加しない。
+mise の環境変数や設定ファイルの指定によっても検査を変えられるため、
+`mise.toml`、`.standards/mise.project.toml`、`.standards/state.json` も差分レビューで照合する。
+base の設定だけを使う方式では、同じ PR で必要になる
+正当な除外が効かず、既存利用先の更新を止めるため、今回はレビューを必須にする方式を採る。
+これは設定変更を技術的に拒否する仕組みではなく、ブランチ保護とレビューの運用が必要となる。
 
 `.betterleaks.toml` で文書の例を除外する場合は、次のように書く。
 
@@ -96,7 +200,7 @@ paths = ['''^docs/example\.md$''']
 #### check の扱い（CORE-ACTIONS-SECURITY）
 
 `check` はこの一覧を判定せず、`review_required` と報告する。
-`supply-chain` ジョブの成功は生成ワークフローと作業ツリーの secret についての判定であり、
+`supply-chain` ジョブの成功は生成ワークフローの必須検査と作業ツリーの secret についての判定であり、
 利用先のワークフロー全体がこのルールに適合することを示さない。
 
 ## CORE-BOOTSTRAP
@@ -188,7 +292,10 @@ Dependabot アラートを open のまま残さない。
 - もう使っていないリポジトリは、アラートを残したままにせずアーカイブする。
   Dependabot はアーカイブ済みのリポジトリを検査しないので、アーカイブしたリポジトリは対象外とする。
 
-有効かどうかは次のコマンドで確かめる。有効なら 204、無効なら 404 が返る。
+有効かどうかは次のコマンドで確かめる。このエンドポイントは Administration の read 権限が必要。
+その権限があり対象リポジトリへアクセスできることを先に確認する。
+その条件で有効なら 204、無効なら 404 が返る。権限不足や対象へのアクセス不可でも 404 になり得るため、
+404 だけで無効とは判断しない。`vulnerability-alerts: read` だけのワークフローではこの確認 API を使わない。
 
 ```sh
 gh api -i repos/{owner}/{repo}/vulnerability-alerts
@@ -299,10 +406,14 @@ gh api --paginate "repos/{owner}/{repo}/dependabot/alerts?state=dismissed&per_pa
 `CORE-DEPENDENCY-INTAKE` は、公開直後の版を取り込まない待機期間を、パッケージマネージャーの設定に書くことを求める。
 Renovate の待機は脆弱性の修正 PR にかからないが、パッケージマネージャーの待機（目安は 7 日）はそのまま効く。
 修正版の公開から待機期間が過ぎるまで、修正 PR の lockfile の生成は失敗する。
+uv の `exclude-newer` が絶対日時の場合は、待機期間が過ぎても日時を進める必要がある。
+例外を使わない更新でも、`CORE-DEPENDENCY-INTAKE` の手順で配布物の公開時刻と待機期間を確かめ、
+日時の更新、`uv lock`、lockfile 全体の差分と修正版の確認を行う。
 
-- medium と low は、待機期間の例外を入れない。
-  期限は早くても修正版の公開から 30 日後で、待機期間より長いので、待機期間が過ぎてから取り込む。
-- critical と high は、待機期間が過ぎるのを待つと期限を越える場合だけ、例外を入れる。
+- medium と low は、待機期間が期限に収まる場合は例外を入れず、待機期間が過ぎてから取り込む。
+  待機期間が 30 日を超える設定も、期限を延ばす理由にはしない。
+- 重大度によらず、待機期間が過ぎるのを待つと期限を越える場合だけ、該当パッケージに例外を入れる。
+  medium と low の 30 日を超える待機期間にも適用する。
 - 例外にできるのは、アドバイザリのどの脆弱な範囲にも含まれない版とする。
   `first_patched_version` の版に限らず、同じ脆弱性を直した後の版や、別の系統の修正版も含む。
   例外を入れる前に、取り込む版がこの条件を満たし、公式のリポジトリから公開された版であることを確かめる。
@@ -313,6 +424,8 @@ Renovate の待機は脆弱性の修正 PR にかからないが、パッケー�
   修正版を取り込んだ直後には外さない。
   pnpm は lockfile を読み込むときにも待機期間を検証するので、それより前に外すと導入が失敗する。
 - uv は、例外を外したあとに `uv lock` を実行して `uv.lock` を更新する。
+  `exclude-newer` が絶対日時なら、待つだけではその後の修正版は許可されない。
+  例外を外す前に、`CORE-DEPENDENCY-INTAKE` の手順で日時を進め、例外を外して再 lock したあとも修正版が残ることを確かめる。
 
 脆弱性の修正のために例外を入れてよい条件は、このルールで決める。
 `CORE-DEPENDENCY-INTAKE` は「急ぐ場合」に除外できると書いているが、Dependabot アラートの消化では、上の条件を満たす場合だけを急ぐ場合とする。
@@ -333,13 +446,48 @@ Renovate の待機は脆弱性の修正 PR にかからないが、パッケー�
 GitHub Actions では、ワークフローの `permissions` に `vulnerability-alerts: read` を書くと、
 `GITHUB_TOKEN` で Dependabot アラートを読める。`security-events` は code scanning のアラートの権限で、
 Dependabot アラートは読めない。
-期限を過ぎたアラートを定期のワークフローで検知する仕組みは、この版では生成しない。
+自律保守を有効にした利用先には、独立した
+`.github/workflows/dev-standards-dependabot-alerts.yml` を生成する。
+毎日 00:43 UTC と手動実行で open のアラートを全ページ取得し、期限を過ぎたものがあればジョブを失敗させる。
+GitHub の Actions 通知を使い、Issue は自動作成しない。期限切れがなければ何も出さず成功する。
+アラートが無効、権限不足、通信失敗、期限の判定不能は成功にせず、確認が必要なことを固定文で知らせる。
+読み取りの失敗だけでは無効と権限不足を断定せず、両方の確認を案内する。
+アラート番号と期限だけを表示し、API 応答や例外の本文、URL、パッケージ名、認証情報は表示しない。
+利用先の既存ファイルは所有権の衝突として保護する。共通指示だけの利用先には生成しない。
+既存利用先では、採用版の更新時に Renovate の生成物保護へこのワークフローのパスも追加する。
+設定の正本と例は [Renovate のルール](renovate-grouping.md)を参照する。
+actionlint 1.7.12 を使う利用先では、新しい権限の未認識により独自の検査が失敗する。
+採用版の更新前に [限定した互換性設定](actions-security.md#actionlint-1712-との互換性)を既存設定へ追加するか、対応版へ更新する。
+
+Actions 自体が無効な場合や、公開リポジトリで 60 日間活動がなく schedule が停止した場合は、この通知も動かない。
+schedule の通知先は、cron を最後に変更したアカウントになる。
+採用時にそのアカウントの通知設定と受信者を確認し、ワークフローの停止も別に確認する。
+
+チェックアウトは常に既定ブランチとし、導入日はその first-parent の全履歴から
+`.standards/rules.md` に `CORE-DEPENDABOT-ALERTS` が最初に入ったコミットの日時を使う。
+マージで導入した場合は、作業ブランチの日時ではなく取り込んだマージコミットの日時を使う。
+再適用やワークフローの追加で導入日をリセットしない。
+再オープンは、REST API の「最後に状態が変わった日時」である `updated_at` を候補に含める。
+修正版の公開日は `first_patched_version` の版だけを調べる。
+npm は公式レジストリの `time`、PyPI はその版の配布物の最初の `upload_time_iso_8601`、
+Go、Maven、NuGet、Rust、RubyGems は deps.dev の `publishedAt`（レジストリが報告した公開日時）を使う。
+検知日・導入日・再オープン日だけで期限内と分かる場合は、公開日を問い合わせず成功する。
+それらの期限を過ぎていて公開日が取得できない版・エコシステムでは、検知日を代用せず
+期限の判定不能として失敗させ、個別に確認する。未知の重大度や未来の起点も成功にしない。
+修正版がない場合は検知日・導入日・再オープン日の候補で判定する。
+
+この通知はルール違反の確定ではなく、期限を過ぎた open アラートの再確認を求める。
+major 更新の延期を Issue に記録したアラートも、理由と予定を忘れないよう通知に含める。
+Issue の存在だけで無期限に通知を抑止したり、自動で dismiss したりはしない。
+`check` と `verify` の `review_required` は維持し、個別の消化・延期の妥当性は人が確認する。
 
 #### 一次情報（CORE-DEPENDABOT-ALERTS）
 
 - [Dependabot アラートの REST API](https://docs.github.com/en/rest/dependabot/alerts)
 - [Dependabot アラートについて](https://docs.github.com/en/code-security/concepts/supply-chain-security/about-dependabot-alerts)
 - [ワークフローの `permissions`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions)
+- [PyPI の JSON API](https://docs.pypi.org/api/json/)
+- [deps.dev の公開日時](https://docs.deps.dev/api/v3/#getversion)
 - [Renovate の `vulnerabilityAlerts`](https://docs.renovatebot.com/configuration-options/#vulnerabilityalerts)
 - [Renovate の `osvVulnerabilityAlerts`](https://docs.renovatebot.com/configuration-options/#osvvulnerabilityalerts)
 
@@ -362,7 +510,7 @@ Renovate の `minimumReleaseAge` は、Renovate が作る更新にしか効か�
 | lockfile | 待機期間（`cooldown`） | install スクリプト（`install-scripts`） |
 | --- | --- | --- |
 | `package-lock.json` | `.npmrc` の `min-release-age` が正の日数で、実行する npm が 11.10 以上 | `.npmrc` の `ignore-scripts=true` |
-| `pnpm-lock.yaml` | `pnpm-workspace.yaml` の `minimumReleaseAge` が正の分数で、`minimumReleaseAgeStrict` が `false` でない（pnpm 11.0.0〜11.0.3 では `true`） | pnpm 11 以上で、`dangerouslyAllowAllBuilds` が有効でない |
+| `pnpm-lock.yaml` | pnpm 10.16.0 以上で、`pnpm-workspace.yaml` に下記の「pnpm の待機期間の合格条件」を満たす設定がある | pnpm 11 以上で、`dangerouslyAllowAllBuilds` が有効でない |
 | `uv.lock` | `uv.toml`、なければ `pyproject.toml` の `[tool.uv]` の `exclude-newer` が、正の期間か過去の日時 | 判定しない（後述） |
 
 npm:
@@ -378,7 +526,21 @@ npm:
 
 pnpm:
 
-- pnpm の版は、`package.json` の `packageManager`、なければ `.standards/mise.project.toml` の `tools.pnpm` から読む。
+- pnpm の版は、最寄りの `pnpm-workspace.yaml` と同じディレクトリの `package.json` の `packageManager`、
+  なければ `.standards/mise.project.toml` の `tools.pnpm` から読む。子の `package.json` の宣言で上書きしない。
+  ワークスペースがなければ lockfile と同じディレクトリだけを読む。
+  完全な `x.y.z` の版で判定し、`packageManager` の整合性ハッシュ（`+sha512...`）は除いて読む。
+  pnpm の既定の自動切り替えを前提に、mise より `packageManager` を優先する。
+  ただし mise が 10 未満を固定している場合は、自動切り替えが既定で無効のため、その版を根拠にする。
+  pnpm 9.7.0 以上では、ワークスペースのルートの `.npmrc` に `manage-package-manager-versions=true` が明示されていれば、
+  ワークスペースの `packageManager` に切り替わる版で判断する。9.7.0 未満はこの設定をサポートしない。
+  mise の pnpm の指定が完全な版でない場合も、起動する版を確定できないので `warn` にする。
+  `pnpm-workspace.yaml` の `managePackageManagerVersions: false`、またはワークスペース内の同じディレクトリか上位の `.npmrc` の
+  `manage-package-manager-versions` が `true` と確定できない値の場合は、設定の優先順位や版ごとの違いを推測せず、版不明として `warn` にする。
+  この場合は版を固定するだけでは合格にしない。自動切り替えを無効にした設定や、読み取りに失敗した設定も確認する。
+  `devEngines.packageManager` がある場合と、`pmOnFail` が `download`・`error` 以外の場合も、
+  `packageManager` の版が使われると確認できないので、版不明として `warn` にする。
+- `minimumReleaseAge` は pnpm 10.16.0 で追加された。それより前の版と、版が分からない場合は `warn` にする。
 - `pnpm-workspace.yaml` は、lockfile のディレクトリから上にたどって最初に見つかったものを読む。
 - pnpm 11 以上では、`minimumReleaseAge` の既定が 1440 分（1 日）になる。ただし、既定の待機は strict にならない。
   条件を満たす版がないと、待機期間の内側の版を取り込む。このため、既定のままでは合格にしない。
@@ -387,6 +549,18 @@ pnpm:
 - pnpm 11.0.0〜11.0.3 では、`minimumReleaseAge` を明示しても `minimumReleaseAgeStrict` の既定は `false` のままになる。
   この範囲の版では、`minimumReleaseAgeStrict: true` を書かないと合格にしない。
   版によらず strict にするため、設定には `minimumReleaseAgeStrict: true` を明示する。
+
+pnpm の待機期間の合格条件（次のいずれか）:
+
+| pnpm の版 | `pnpm-workspace.yaml` の設定 |
+| --- | --- |
+| 10.16.0 以上、11 未満 | `minimumReleaseAge` が正の分数で、`minimumReleaseAgeStrict` が `false` でない |
+| 11.0.0〜11.0.3 | `minimumReleaseAge` が正の分数で、`minimumReleaseAgeStrict: true` |
+| 11.0.4 以上 | `minimumReleaseAge` が正の分数で、`minimumReleaseAgeStrict` が `false` でない |
+| 11 以上 | `minimumReleaseAge` を省略し、`minimumReleaseAgeStrict: true`（既定の 1440 分を使う） |
+
+pnpm の install スクリプト:
+
 - pnpm 11 以上は、依存の build script を既定で実行しない。pnpm 11 で `onlyBuiltDependencies` などは廃止され、
   `allowBuilds` に置き換わった。build script が必要な依存だけを `allowBuilds` で許可する。
 
@@ -395,6 +569,10 @@ uv:
 - 同じディレクトリに `uv.toml` があると、uv は `pyproject.toml` の `[tool.uv]` を読まない。`check` も `uv.toml` だけを読む。
 - `exclude-newer` は、`"7 days"` や `P7D` のような正の期間か、過去の RFC 3339 の日時のときだけ合格にする。
   0 の期間、未来の日時、解釈できない値は合格にしない。
+- 絶対日時は時間が経っても進まないため、その後に公開された版は許可されない。
+  古さだけでは意図した固定か更新漏れかを区別できず、相対指定の待機期間も設定にないため、古い日時だけでは `warn` にしない。
+  `pass` は設定の形式の判定であり、待機期間の長さや修正版を取り込めることの保証ではない。
+  例外を外すときは、後述の日時更新と lock の確認を行う。
 
 共通:
 
@@ -470,6 +648,15 @@ exclude-newer = "7 days"
   pnpm 11.1.2 以前は lockfile を検証しないが、同じ手順で取り除く。
 - uv は、`exclude-newer-package` を追加したときだけでなく、取り除いたときにも `uv lock` を実行して `uv.lock` を更新する。
   取り除いただけでは、`uv sync --locked` と `uv run --locked` は lock が古いとして失敗する（uv 0.11.32 と 0.13.8 で確認）。
+  `exclude-newer` が絶対日時なら、時間を待つだけでは除外を外せない。
+  lockfile 内の対象の版がすべて待機期間を過ぎたことを確認し、除外を外す前に、日時を対象の修正版の配布物の公開時刻より後に進める。
+  uv は版の公開日ではなく各 wheel・sdist の upload 時刻と比較するので、利用する環境の配布物すべてを許可する日時にする。
+  新しい日時も現在から待機期間を引いた日時を越えないようにし、ほかの依存の待機を短縮しない。
+  その後で除外を外して `uv lock` を実行し、`uv.lock` の日時と対象の版を確認する。
+  修正版が残り、脆弱な版に戻っていないことを確かめてから、`uv sync --locked` などの検証を行う。
+  lockfile 全体の差分も確認し、ほかの依存に意図しない更新がないか確かめる。
+- uv の絶対日時は、例外を使わず修正版を取り込む場合も、同じように配布物の公開時刻と待機期間を確かめて日時を進める。
+  `uv lock` のあとで lockfile 全体の差分と修正版の維持を確認する。
 - Renovate は uv の `exclude-newer` を読まず、uv にも待機期間を渡さない。
 
 #### uv の sdist のビルド（CORE-DEPENDENCY-INTAKE）
@@ -507,13 +694,15 @@ wheel を配布していない依存があると導入できなくなるため�
 
 テンプレート一覧は `https://www.toptal.com/developers/gitignore/api/list?format=json` で確認できる。
 生成 API は `https://www.toptal.com/developers/gitignore/api/<カンマ区切りのテンプレート名>` を使う。
-例えば Go と対応 OS の組み合わせは `go,linux,macos,windows` とする。
+例えば Go の共通入力の組み合わせは `go,linux,macos,windows` とする。
 API の仕様は [公式 API 文書](https://docs.gitignore.io/use/api) と
 [コマンドラインの例](https://docs.gitignore.io/use/command-line) を参照する。
 
 dev-standards の現在のプロファイルでは、言語の `go`、`python`、`node` のいずれかと
 `linux,macos,windows` を採用する。取得済みの入力は `templates/base/gitignore*.txt` に保存し、
 利用先には `.standards/vendor/gitignore/` 配下へ配置する。取得元 URL と入力の SHA-256 はロックに記録する。
+Windows は当面サポートせず動作も未検証だが、Windows 由来の一時ファイルも除外できるよう、
+既存の共通入力の `windows` は保持する。これは CLI のサポート対象の宣言とは区別する。
 
 共通入力を更新するときは、API の応答を一時ファイルで受け取り、取得の成功と内容・差分を確認してから
 対応するテンプレートへ反映する。通信失敗、空の応答、エラー内容を採用入力として保存しない。
@@ -640,6 +829,17 @@ lockfile のキーや設定の値は、認証情報つきの URL を含むこと
 CLI の版や実装を含む実行ファイルの識別子ではない。同じバンドル値だけを根拠に、異なる版の
 実行ファイルが同一だとは判断しない。
 
+自律保守の共通タスクと hooks は、起動前にキャッシュの CLI の版とバンドル値をロックと照合する。
+新しい起動口が採用版の共有実行環境へ正しく転送できる場合も利用できる。
+採用版を選べなければ古い CLI で処理せず、再配置を案内して停止する。
+新規 clone と `plan --upgrade` の適用後は `mise run standards:cache-install` で採用版を配置する。
+この操作は設定や保守台帳を変更しない。既存の `standards:install` は保持し、
+ない利用先には `standards:cache-install` を呼ぶ同名の入口も生成する。
+CLI の取得はネットワークを使う明示的な操作とし、通常のタスクや hook では自動取得しない。
+hooks には PATH から呼べる mise と trust 済みの設定が必要となる。
+hook は不足ツールの自動導入を省き、JSON をそのまま出力する。
+起動前の照合エラーは終了コード１で返し、Stop の継続を繰り返し要求しない。
+
 mise に固定した実行系を検査の基準とする。ただし、uv などが子の実行系を独自に選択する場合、
 mise の固定値だけでは実際に使用された実行系を保証しない。現在の `python-uv` の生成タスクは
 `uv sync` に Python を明示していないため、mise の Python と異なる uv 管理下の Python が
@@ -663,6 +863,8 @@ mise の固定値や別の環境での成功を根拠にして、成功扱いに
 
 ### Renovate の更新を同じカテゴリでまとめる
 
+<!-- cspell:words renovaterc -->
+
 Renovate の PR ごとに CI が実行されるので、同じカテゴリの依存はなるべく１つの PR にまとめる。
 GitHub Actions、テストツール、lint と format のツール、同じ製品のパッケージと型定義などを単位にする。
 
@@ -684,6 +886,73 @@ GitHub Actions、テストツール、lint と format のツール、同じ製�
 
 複数のリポジトリに共通するまとめ方は共有の Renovate 設定に置き、固有の依存だけを各リポジトリの設定に書く。
 `check` はこの内容を判定せず、`review_required` と報告する。
+
+#### Dev Standards の生成物を更新対象から外す（CORE-RENOVATE-GROUPING）
+
+`mise.toml` と共通 CI は生成物なので、Renovate から直接更新すると `.standards/state.json` と食い違う。
+最初に、利用先で実際に使っている Renovate 設定の場所を確認する。
+既存の `renovate.json` または `renovate.json5` の `packageRules` の末尾に、次のルールを追加する。
+既存のルールは保持し、後続のルールで除外を上書きしない。
+
+`.github/renovate.json(5)` や `.renovaterc` などを使っている場合は、その既存ファイルに追記する。
+この場合、ルートの設定だけを解析する `managed-files` は引き続き `warn` となるため、設定を手動で確認する。
+ルートへ移す場合は、既存の設定全体を保持してからルールを追加し、旧ファイルとの扱いを同じ PR で整理する。
+Renovate は最初に見つけた設定を使うため、保護ルールだけのルートファイルを新しく作って、
+別の場所にある既存設定を隠さない。移行後は、従来の設定も適用されていることをログで確認する。
+
+```json
+{
+  "packageRules": [
+    {
+      "matchFileNames": [
+        "mise.toml",
+        ".github/workflows/dev-standards.yml",
+        ".github/workflows/dev-standards-version-lag.yml",
+        ".github/workflows/dev-standards-dependabot-alerts.yml"
+      ],
+      "enabled": false
+    },
+    {
+      "matchFileNames": [".standards/mise.project.toml"],
+      "automerge": false
+    }
+  ]
+}
+```
+
+既存利用先で Dependabot 期限通知を追加する版へ更新するときは、既存の除外を保持したまま
+`matchFileNames` に `.github/workflows/dev-standards-dependabot-alerts.yml` を追加する。
+dev-standards は利用先の Renovate 設定を自動で書き換えない。
+
+正本の `.standards/mise.project.toml` を更新したら、同じ PR で `dev-standards plan` と `apply` を実行し、
+生成物と状態を揃えてからレビューする。採用版の更新には `plan --upgrade` を使う。
+dev-standards は Renovate 設定を所有せず、書き換えない。
+
+`check` の `managed-files` は設定をオフラインで読み、末尾の無条件・完全一致のルールだけを確認する。
+設定値や解析エラーの内容は出力しない。構文不正、読み取り不能、複数の設定ファイル、
+64 KiB を超える設定ファイル、
+glob・正規表現・条件付きルール・manager 固有のオブジェクト設定、対応4パス以外のファイル指定などで
+確認できない場合と、必要なルールがない場合は `warn` とする。
+プリセットの取得・解決や Renovate 全体の設定検証は行わない。プリセットだけで保護する場合も `warn` が残る。
+ルートの両設定ファイルがない場合、`.github/renovate.json(5)`、`.renovaterc`、
+`.renovaterc.json(5)`、`package.json` の Renovate 設定は手動確認の `warn` とする。
+それらもない場合は、ホスト側の設定や Renovate の有効性を確認できないため `warn` とする。
+自動化をまだ導入していなくても、将来生成する共通 CI を含む同じ 3 パスを保護する。
+この検査によって必須チェックの終了コードは変わらない。
+
+`pass` はローカルの保護ルールがあるという意味に限る。ホスト側の force、プリセット、
+脆弱性アラートなどによる実効設定の上書きは、Renovate の設定とログで別途確認する。
+正本が mise マネージャーで検出されることも Dependency Dashboard や抽出ログで確認する。
+検出されない場合は mise の `managerFilePatterns` に
+`/^[.]standards/mise[.]project[.]toml$/` を追加し、更新 PR が正本を対象にすることを確認する。
+
+`matchFileNames` は依存のファイルだけでなく lockfile にも一致し、重複スラッシュなども
+matcher の処理で同一視されうる。この検査はその照合を再実装せず、4つの保護対象パスの
+完全一致表記以外を未対応として扱う。保護ルールの後ろに `mise.lock` など別のファイルの
+指定や別表記があれば、干渉しないと断定せず `warn` に戻す。必要な保護ルールを末尾に置く。
+安全な除外でも、同じルール内に対象外のファイル名を混ぜると未対応になる。
+別ファイルのルールは分けて先に置き、例の4パスの保護ルールを末尾に追加する。
+大文字小文字の違いや Unicode の別表記も推測せず、例と同じ表記だけを確認する。
 
 ## CORE-TYPESCRIPT-TSRS
 
@@ -736,7 +1005,9 @@ tsrs はプラットフォームごとのバイナリを npm の `optionalDepend
 Windows と macOS x64 向けのバイナリはない。
 固定した版にバイナリがないプラットフォームでは、tsrs を使わず tsc の型チェックを使う。
 
-dev-standards が生成する CI は `windows-latest` でも必須チェックを実行する。
+dev-standards は当面 macOS と Linux をサポートし、Windows の動作は確かめていない。
+生成する CI は Ubuntu（Swift companion の検証は macOS）で動作する。
+利用先が独自に Windows などのジョブを持つ場合も、その対応範囲を保持する。
 tsrs のタスクを必須チェックが呼ぶタスクに接続すると、バイナリがないランナーで必須チェックが失敗する。
 CI で tsrs を実行する場合は、バイナリがあるランナーに限定した別のジョブにし、必須チェックの条件に加えない。
 必須チェックの対象 OS を減らして tsrs に合わせない。

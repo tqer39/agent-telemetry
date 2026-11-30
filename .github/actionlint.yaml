@@ -1,0 +1,5 @@
+# actionlint 1.7.12 が未対応の権限だけを、生成ワークフローに限定して除外する。
+paths:
+  .github/workflows/dev-standards-dependabot-alerts.yml:
+    ignore:
+      - '^unknown permission scope "vulnerability-alerts"\.'
