@@ -4,7 +4,7 @@
       {
         "hooks": [
           {
-            "command": "\"$(git rev-parse --show-toplevel)/.standards/cache/dev-standards\" hook",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" || exit 1; mise run --skip-tools --raw --quiet standards:runtime-check || exit 1; exec ./.standards/cache/dev-standards hook",
             "timeout": 30,
             "type": "command"
           }
@@ -15,7 +15,7 @@
       {
         "hooks": [
           {
-            "command": "\"$(git rev-parse --show-toplevel)/.standards/cache/dev-standards\" hook",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" || exit 1; mise run --skip-tools --raw --quiet standards:runtime-check || exit 1; exec ./.standards/cache/dev-standards hook",
             "timeout": 30,
             "type": "command"
           }
@@ -26,7 +26,7 @@
       {
         "hooks": [
           {
-            "command": "\"$(git rev-parse --show-toplevel)/.standards/cache/dev-standards\" hook",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" || exit 1; mise run --skip-tools --raw --quiet standards:runtime-check || exit 1; exec ./.standards/cache/dev-standards hook",
             "timeout": 30,
             "type": "command"
           }
