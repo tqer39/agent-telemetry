@@ -1,3 +1,4 @@
+# cspell:words pathlib fullmatch splitlines
 name: Dev Standards Version Lag
 on:
   schedule:

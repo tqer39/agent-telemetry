@@ -1,3 +1,4 @@
+# cspell:words pathlib tqer zizmor zizmorcore esac
 name: Dev Standards
 on:
   push:
@@ -42,7 +43,7 @@ jobs:
               assert expected['exists'] and target.read_bytes() == expected['content'].encode(), name
           PYTHON
       - name: Check canonical sources with pinned CLI
-        run: mise exec go@1.27.4 -- go run github.com/tqer39/dev-standards/cmd/dev-standards@v0.4.46 check --repo .
+        run: mise exec go@1.27.5 -- go run github.com/tqer39/dev-standards/cmd/dev-standards@v0.4.49 check --repo .
       - run: mise run lint
       - run: mise run format:check
       - run: mise run test
@@ -75,7 +76,7 @@ jobs:
       - name: Audit generated workflows
         run: |
           audit_status=0
-          mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github/workflows/dev-standards.yml .github/workflows/dev-standards-version-lag.yml .github/workflows/dev-standards-dependabot-alerts.yml >/dev/null 2>&1 || audit_status=$?
+          mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --strict-collection --min-severity medium .github/workflows/dev-standards.yml .github/workflows/dev-standards-version-lag.yml .github/workflows/dev-standards-dependabot-alerts.yml >/dev/null 2>&1 || audit_status=$?
           case "$audit_status" in
             0) echo 'Generated workflow audit passed.' ;;
             13|14) echo 'Generated workflow audit found medium or high findings; inspect locally in a private terminal.' ;;
@@ -86,7 +87,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           audit_status=0
-          mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github/workflows >/dev/null 2>&1 || audit_status=$?
+          mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --strict-collection --min-severity medium .github/workflows >/dev/null 2>&1 || audit_status=$?
           case "$audit_status" in
             0) echo 'Workflow audit passed.' ;;
             13|14) echo '::warning::Workflow audit found medium or high findings; inspect locally in a private terminal.' ;;
