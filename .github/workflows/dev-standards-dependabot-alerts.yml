@@ -1,3 +1,4 @@
+# cspell:words functools urllib fromisoformat astimezone fullmatch isinstance urlsplit splitlines maxsize rubygems RUBYGEMS startswith timedelta isoformat
 name: Dev Standards Dependabot Alerts
 on:
   schedule:
