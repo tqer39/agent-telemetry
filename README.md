@@ -177,8 +177,9 @@ A fresh clone does not create or enable a maintenance schedule.
 
 The Renovate hook invokes mise's pinned Node/npx directly, so a different system
 Node cannot load native RE2 modules from the wrong ABI. RE2 fallback is a failed
-check. Its pinned Renovate version remains tracked by the custom manager in
-`renovate.json5`.
+check. The hook keeps a separate npm cache per Node ABI (`~/.npm/node-abi-<ABI>`),
+so the first run after a Node major update downloads Renovate again. Its pinned
+Renovate version remains tracked by the custom manager in `renovate.json5`.
 
 On a new checkout, build/install the dev-standards version recorded in `.standards/lock.json`,
 then run `dev-standards sync` to populate the ignored CLI cache before using the standards tasks.

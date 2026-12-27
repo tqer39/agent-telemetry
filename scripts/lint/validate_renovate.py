@@ -32,6 +32,12 @@ def main(args: list[str] | None = None) -> int:
             )
         env = os.environ.copy()
         env["PATH"] = str(node.parent) + os.pathsep + env.get("PATH", "")
+        # npx のキャッシュは Node の版を区別せず、別の ABI でビルドした RE2 を再利用してしまう。
+        abi = subprocess.check_output(
+            [str(node), "-p", "process.versions.modules"], text=True
+        ).strip()
+        npm_cache = Path(env.get("npm_config_cache") or Path.home() / ".npm")
+        env["npm_config_cache"] = str(npm_cache / f"node-abi-{abi}")
         result = subprocess.run(
             [
                 str(node),

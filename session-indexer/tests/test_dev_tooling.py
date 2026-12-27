@@ -22,7 +22,8 @@ def pinned_runtime(tmp_path, monkeypatch):
     node.touch()
     npx.touch()
     monkeypatch.setattr(validator.shutil, "which", lambda _: str(tmp_path / "mise"))
-    monkeypatch.setattr(validator.subprocess, "check_output", lambda args, **_: str(node if args[-1] == "node" else npx))
+    outputs = {"node": str(node), "npx": str(npx), "process.versions.modules": "147\n"}
+    monkeypatch.setattr(validator.subprocess, "check_output", lambda args, **_: outputs[args[-1]])
     return node, npx
 
 
@@ -42,6 +43,26 @@ def test_uses_pinned_node_for_npx_and_child_processes(pinned_runtime, monkeypatc
     assert args[-1] == "config with spaces.json5"
     assert kwargs["env"]["PATH"].split(os.pathsep)[0] == str(node.parent)
     assert not kwargs.get("shell", False)
+
+
+@pytest.mark.parametrize("configured", [None, "custom-cache"])
+def test_npm_cache_is_separated_by_node_abi(pinned_runtime, monkeypatch, tmp_path, configured):
+    monkeypatch.setattr(validator.Path, "home", lambda: tmp_path)
+    if configured is None:
+        monkeypatch.delenv("npm_config_cache", raising=False)
+        base = tmp_path / ".npm"
+    else:
+        base = tmp_path / configured
+        monkeypatch.setenv("npm_config_cache", str(base))
+    envs = []
+
+    def run(args, **kwargs):
+        envs.append(kwargs["env"])
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(validator.subprocess, "run", run)
+    assert validator.main(["renovate.json5"]) == 0
+    assert envs[0]["npm_config_cache"] == str(base / "node-abi-147")
 
 
 @pytest.mark.parametrize(

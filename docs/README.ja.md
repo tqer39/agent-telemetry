@@ -178,6 +178,8 @@ Python を継続採用する理由は `docs/decisions/0001-language.md` に記�
 
 Renovate の hook は mise で固定した Node/npx を直接起動し、システムの別版 Node が
 異なる ABI の RE2 を読み込むことを防ぎます。RE2 のフォールバックは検査失敗として扱います。
+npm のキャッシュは Node の ABI ごとに分けるので（`~/.npm/node-abi-<ABI>`）、Node のメジャー更新後の初回は
+Renovate を取得し直します。
 Renovate の固定版は `renovate.json5` の custom manager で引き続き更新対象にしています。
 
 新規 checkout では、`.standards/lock.json` に記録された版の dev-standards CLI をビルド・インストールし、
