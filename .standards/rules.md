@@ -15,7 +15,7 @@ GitHub Actions を使うリポジトリでは、すべてのワークフロー�
 依存するアクションや PR の内容が改ざんされても、リポジトリの権限と secret に被害が及ばないようにする。
 対策は、`zizmor` の判定項目と、人が確認する項目に分かれる。
 
-<!-- cspell:words artipacked zizmor betterleaks -->
+<!-- cspell:words artipacked zizmor betterleaks betterleaksignore -->
 <!-- cspell:words zizmorcore -->
 
 #### zizmor が判定する項目（CORE-ACTIONS-SECURITY）
@@ -30,13 +30,16 @@ GitHub Actions を使うリポジトリでは、すべてのワークフロー�
 - `github.event` などの外部入力は `run:` に `${{ }}` で埋め込まず、`env:` を経由して渡す（`template-injection`）。
 - secret を使うジョブとリリース用のジョブでは、PR からも書き込めるキャッシュを復元しない（`cache-poisoning`）。
 
-自律保守を導入した利用先では、共通 CI（`dev-standards.yml`）の `supply-chain` ジョブが、
-版を固定した zizmor を `--offline --min-severity medium` で実行する。
+自律保守を導入した利用先では、共通 CI（`dev-standards.yml`）に `supply-chain` ジョブを生成する。
+このジョブは、版を固定した zizmor を `--offline --strict-collection --min-severity medium` で実行する。
 必須チェックのジョブ（`workflow-result` または `standards-check`）はこのジョブの成功を待ち、失敗すると必須チェックも失敗する。
 
 このジョブは `.github/workflows` 全体を検査し、medium 以上の指摘を警告として報告する。
 既存の指摘が残る利用先でも採用版を更新できるよう、全体の指摘だけでは必須チェックを失敗にしない。
 ツールの起動・検査エラーは失敗にする。
+`--strict-collection` により、構文やスキーマの不正で解析できない入力も失敗にする。
+更新前に利用先のワークフローを同じコマンドで検査し、解析エラーを直す。
+解析できたワークフローの medium 以上の指摘だけは、全体監査では引き続き警告にする。
 生成する `dev-standards.yml`、`dev-standards-version-lag.yml` と `dev-standards-dependabot-alerts.yml` は別に検査し、従来どおり指摘でも失敗にする。
 
 両方の監査は zizmor と起動コマンドの標準出力・標準エラーを破棄し、結果の固定文だけを表示する。
@@ -44,7 +47,7 @@ GitHub Actions を使うリポジトリでは、すべてのワークフロー�
 ファイル名や診断のメタデータにも値が入り得るため、それらも転記しない。
 全体監査の指摘は固定の warning、起動・監査エラーは固定文と非ゼロ終了で通知する。
 生成物３本は指摘でも非ゼロ終了を維持する。詳細は信頼できるローカル環境の非公開端末で確認し、
-出力を CI・Issue・PR・artifact に貼らない。後続の secret 検査は既に出たログを消せない。
+出力を CI・Issue・PR・artifact に貼らない。後続の secret 検査はすでに出たログを消せない。
 利用先が独自の CI やタスクで監査する場合も、標準出力・標準エラーを破棄し、固定文と終了コードで通知する。
 ツール取得の失敗も同じ扱いにするため、公開ログだけでは取得・設定・監査のどこが原因かは分からない。
 ランナー固有の障害はローカルで再現できない場合もある。
@@ -55,19 +58,19 @@ GitHub Actions を使うリポジトリでは、すべてのワークフロー�
 生成物３本の必須監査:
 
 ```sh
-mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github/workflows/dev-standards.yml .github/workflows/dev-standards-version-lag.yml .github/workflows/dev-standards-dependabot-alerts.yml
+mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --strict-collection --min-severity medium .github/workflows/dev-standards.yml .github/workflows/dev-standards-version-lag.yml .github/workflows/dev-standards-dependabot-alerts.yml
 ```
 
 全ワークフローの監査:
 
 ```sh
-mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github/workflows
+mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --strict-collection --min-severity medium .github/workflows
 ```
 
 dev-standards 自身や、複合アクションも含む `.github` 全体の必須監査:
 
 ```sh
-mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --min-severity medium .github
+mise exec aqua:zizmorcore/zizmor@1.32.0 -- zizmor --offline --strict-collection --min-severity medium .github
 ```
 
 既存の独自監査では、必須の失敗判定を維持したまま、生の診断を破棄して固定通知に切り替える。
@@ -87,7 +90,7 @@ paths:
       - '^unknown permission scope "vulnerability-alerts"\.'
 ```
 
-`paths` が既にあればその中へ追加し、同じ対象パスが既にあれば既存の `ignore` に追記する。
+`paths` がすでにあればその中へ追加し、同じ対象パスがすでにあれば既存の `ignore` に追記する。
 permissions 全体や全ワークフローを除外せず、別の権限の誤記・別ファイルの診断は失敗のまま維持する。
 この設定は権限を増やさない。`vulnerability-alerts: read` の固定、生成物の再生成照合と zizmor の必須監査も維持する。
 利用先の CI とローカルで同じ設定を読み、対応版で診断が消えたらこの互換性設定を外す。
@@ -124,12 +127,12 @@ zizmor の成功だけでは判断できないので、ワークフローを追�
 利用先は、次の条件を満たしてから、自分の CI で `.github` 全体を検査する。
 共通 CI は生成物なので、直接編集して対象を広げない。
 
-- `zizmor --offline --min-severity medium .github` の指摘が 0 件になっている。
+- `zizmor --offline --strict-collection --min-severity medium .github` の指摘が 0 件になっている。
   意図して残す指摘は、理由とともに除外を設定してある。
 - zizmor の版を `mise.toml` などで固定し、Renovate の待機期間を経て更新する。
 
 共通 CI の全体検査を必須の失敗判定へ変えるのは、共通 CI を持つすべての利用先で 1 つ目の条件を確認した後にする。
-既に全体検査を必須にしている利用先は、そのジョブを維持する。共通 CI の警告検査で置き換えると検査が弱まる。
+すでに全体検査を必須にしている利用先は、そのジョブを維持する。共通 CI の警告検査で置き換えると検査が弱まる。
 共通 CI を持たない利用先には `supply-chain` ジョブが届かないので、同じ検査を自分の CI で実行する。
 
 #### secret の検査（CORE-ACTIONS-SECURITY）
@@ -147,8 +150,13 @@ zizmor の成功だけでは判断できないので、ワークフローを追�
 ワークフローやツールからの漏出までは防げない。実際の secret を公開リポジトリに置かない。
 
 非公開端末で詳細を調べるときは、信頼した作業ツリーに対して
-`mise exec aqua:betterleaks/betterleaks@1.10.1 -- betterleaks dir --no-banner --redact --unsafe-auto-load-config --report-format json --report-path /非公開の保存先/report.json .`
-を実行する。保存先は先に権限を制限して作り、`umask 077` を設定する。
+次のコマンドを実行する。保存先は先に権限を制限して作り、`umask 077` を設定する。
+
+```sh
+mise exec aqua:betterleaks/betterleaks@1.10.1 -- betterleaks dir --no-banner --redact \
+  --unsafe-auto-load-config --report-format json --report-path /非公開の保存先/report.json .
+```
+
 JSON にはファイル名、ルール ID、行の内容が含まれうる。診断も秘密として扱い、調査後に報告ファイルを削除する。
 
 - 実際の secret を検出した場合は、除外せず、先に失効と差し替えを行う。
@@ -340,7 +348,7 @@ gh api -X PUT repos/{owner}/{repo}/vulnerability-alerts
 
 - 既定ブランチの manifest と lockfile から脆弱な版がなくなると、GitHub がアラートを `fixed` にする。
   更新や削除で直したアラートを、手で閉じない。
-- 間接の依存には、更新 PR が作られないことがある。
+- 間接の依存では、更新 PR の自動作成に対応していない場合がある。
   そのときは、パッケージマネージャーで lockfile の該当の依存を修正版に更新する。
 - 修正版が major 更新になり、期限内に上げられないことがある。
   そのときは Issue に理由と予定を残し、アラートは open のままにする。dismiss で期限に合わせない。
@@ -408,7 +416,7 @@ Renovate の待機は脆弱性の修正 PR にかからないが、パッケー�
 修正版の公開から待機期間が過ぎるまで、修正 PR の lockfile の生成は失敗する。
 uv の `exclude-newer` が絶対日時の場合は、待機期間が過ぎても日時を進める必要がある。
 例外を使わない更新でも、`CORE-DEPENDENCY-INTAKE` の手順で配布物の公開時刻と待機期間を確かめ、
-日時の更新、`uv lock`、lockfile 全体の差分と修正版の確認を行う。
+日時の更新、`uv lock`、lockfile 全体の差分と修正版の確認をする。
 
 - medium と low は、待機期間が期限に収まる場合は例外を入れず、待機期間が過ぎてから取り込む。
   待機期間が 30 日を超える設定も、期限を延ばす理由にはしない。
@@ -455,21 +463,26 @@ GitHub の Actions 通知を使い、Issue は自動作成しない。期限切�
 アラート番号と期限だけを表示し、API 応答や例外の本文、URL、パッケージ名、認証情報は表示しない。
 利用先の既存ファイルは所有権の衝突として保護する。共通指示だけの利用先には生成しない。
 既存利用先では、採用版の更新時に Renovate の生成物保護へこのワークフローのパスも追加する。
-設定の正本と例は [Renovate のルール](renovate-grouping.md)を参照する。
+設定の正本と例は [Renovate のルール](#core-renovate-grouping)を参照する。
 actionlint 1.7.12 を使う利用先では、新しい権限の未認識により独自の検査が失敗する。
-採用版の更新前に [限定した互換性設定](actions-security.md#actionlint-1712-との互換性)を既存設定へ追加するか、対応版へ更新する。
+採用版の更新前に [限定した互換性設定](#actionlint-1712-との互換性core-actions-security)を既存設定へ追加するか、対応版へ更新する。
 
-Actions 自体が無効な場合や、公開リポジトリで 60 日間活動がなく schedule が停止した場合は、この通知も動かない。
-schedule の通知先は、cron を最後に変更したアカウントになる。
+Actions 自体を無効にした場合や、公開リポジトリで 60 日間活動がなく schedule が停止した場合は、この通知も動かない。
+schedule の通知先は、cron を最後に変更したアカウントとなる。
 採用時にそのアカウントの通知設定と受信者を確認し、ワークフローの停止も別に確認する。
 
-チェックアウトは常に既定ブランチとし、導入日はその first-parent の全履歴から
-`.standards/rules.md` に `CORE-DEPENDABOT-ALERTS` が最初に入ったコミットの日時を使う。
+期限判定は既定ブランチで行い、導入日はその first-parent の全履歴から
+`CORE-DEPENDABOT-ALERTS` を `.standards/rules.md` へ最初に入れたコミットの日時を使う。
 マージで導入した場合は、作業ブランチの日時ではなく取り込んだマージコミットの日時を使う。
 再適用やワークフローの追加で導入日をリセットしない。
+`ci.nodePreflight` を設定した利用先では、checkout の直後に起動ブランチを事前検査する。
+その後、既定ブランチへ切り替え、固定した mise で Node.js だけを準備し、`npm ci --ignore-scripts` を実行する。
+これは利用先の CI 安全性検査に合わせる処理で、期限判定の Python は npm の依存を使わない。
+導入やブランチの切り替えに失敗した場合も、通知ジョブは失敗する。
+事前検査を設定していない利用先には、この導入手順を追加しない。
 再オープンは、REST API の「最後に状態が変わった日時」である `updated_at` を候補に含める。
 修正版の公開日は `first_patched_version` の版だけを調べる。
-npm は公式レジストリの `time`、PyPI はその版の配布物の最初の `upload_time_iso_8601`、
+npm は公式レジストリの `time`、PyPI はその版の配布物の最初の `upload_time_iso_8601` を使う。
 Go、Maven、NuGet、Rust、RubyGems は deps.dev の `publishedAt`（レジストリが報告した公開日時）を使う。
 検知日・導入日・再オープン日だけで期限内と分かる場合は、公開日を問い合わせず成功する。
 それらの期限を過ぎていて公開日が取得できない版・エコシステムでは、検知日を代用せず
@@ -526,14 +539,14 @@ npm:
 
 pnpm:
 
-- pnpm の版は、最寄りの `pnpm-workspace.yaml` と同じディレクトリの `package.json` の `packageManager`、
+- pnpm の版は、最寄りの `pnpm-workspace.yaml` と同じディレクトリの `package.json` の `packageManager` から読む。
   なければ `.standards/mise.project.toml` の `tools.pnpm` から読む。子の `package.json` の宣言で上書きしない。
   ワークスペースがなければ lockfile と同じディレクトリだけを読む。
   完全な `x.y.z` の版で判定し、`packageManager` の整合性ハッシュ（`+sha512...`）は除いて読む。
   pnpm の既定の自動切り替えを前提に、mise より `packageManager` を優先する。
   ただし mise が 10 未満を固定している場合は、自動切り替えが既定で無効のため、その版を根拠にする。
-  pnpm 9.7.0 以上では、ワークスペースのルートの `.npmrc` に `manage-package-manager-versions=true` が明示されていれば、
-  ワークスペースの `packageManager` に切り替わる版で判断する。9.7.0 未満はこの設定をサポートしない。
+  pnpm 9.7.0 以上では、ワークスペースのルートの `.npmrc` にある `manage-package-manager-versions=true` の明示を確認する。
+  明示されていれば、ワークスペースの `packageManager` に切り替わる版で判断する。9.7.0 未満はこの設定をサポートしない。
   mise の pnpm の指定が完全な版でない場合も、起動する版を確定できないので `warn` にする。
   `pnpm-workspace.yaml` の `managePackageManagerVersions: false`、またはワークスペース内の同じディレクトリか上位の `.npmrc` の
   `manage-package-manager-versions` が `true` と確定できない値の場合は、設定の優先順位や版ごとの違いを推測せず、版不明として `warn` にする。
@@ -548,7 +561,7 @@ pnpm:
   既定の 1 日のまま合格にするには、`minimumReleaseAgeStrict: true` を書く。
 - pnpm 11.0.0〜11.0.3 では、`minimumReleaseAge` を明示しても `minimumReleaseAgeStrict` の既定は `false` のままになる。
   この範囲の版では、`minimumReleaseAgeStrict: true` を書かないと合格にしない。
-  版によらず strict にするため、設定には `minimumReleaseAgeStrict: true` を明示する。
+  版を問わず strict とするため、設定で `minimumReleaseAgeStrict: true` を明示する。
 
 pnpm の待機期間の合格条件（次のいずれか）:
 
@@ -572,7 +585,7 @@ uv:
 - 絶対日時は時間が経っても進まないため、その後に公開された版は許可されない。
   古さだけでは意図した固定か更新漏れかを区別できず、相対指定の待機期間も設定にないため、古い日時だけでは `warn` にしない。
   `pass` は設定の形式の判定であり、待機期間の長さや修正版を取り込めることの保証ではない。
-  例外を外すときは、後述の日時更新と lock の確認を行う。
+  例外を外すときは、後述の日時更新と lock の確認をする。
 
 共通:
 
@@ -653,7 +666,7 @@ exclude-newer = "7 days"
   uv は版の公開日ではなく各 wheel・sdist の upload 時刻と比較するので、利用する環境の配布物すべてを許可する日時にする。
   新しい日時も現在から待機期間を引いた日時を越えないようにし、ほかの依存の待機を短縮しない。
   その後で除外を外して `uv lock` を実行し、`uv.lock` の日時と対象の版を確認する。
-  修正版が残り、脆弱な版に戻っていないことを確かめてから、`uv sync --locked` などの検証を行う。
+  修正版が残り、脆弱な版に戻っていないことを確かめてから、`uv sync --locked` などで検証する。
   lockfile 全体の差分も確認し、ほかの依存に意図しない更新がないか確かめる。
 - uv の絶対日時は、例外を使わず修正版を取り込む場合も、同じように配布物の公開時刻と待機期間を確かめて日時を進める。
   `uv lock` のあとで lockfile 全体の差分と修正版の維持を確認する。
@@ -920,7 +933,7 @@ Renovate は最初に見つけた設定を使うため、保護ルールだけ�
 }
 ```
 
-既存利用先で Dependabot 期限通知を追加する版へ更新するときは、既存の除外を保持したまま
+既存利用先で Dependabot 期限通知を追加する版へ更新するときは、既存の除外を保持する。
 `matchFileNames` に `.github/workflows/dev-standards-dependabot-alerts.yml` を追加する。
 dev-standards は利用先の Renovate 設定を自動で書き換えない。
 
@@ -928,16 +941,20 @@ dev-standards は利用先の Renovate 設定を自動で書き換えない。
 生成物と状態を揃えてからレビューする。採用版の更新には `plan --upgrade` を使う。
 dev-standards は Renovate 設定を所有せず、書き換えない。
 
+正本の保護ルールは、更新の種類を限定せず `automerge: false` とする。
+`matchUpdateTypes` や `groupName` を同じルールに追加すると、この検査では確認できず `warn` になる。
+既存の更新グループはそのまま保持し、例の保護ルールを別のルールとして末尾に追加する。
+
 `check` の `managed-files` は設定をオフラインで読み、末尾の無条件・完全一致のルールだけを確認する。
 設定値や解析エラーの内容は出力しない。構文不正、読み取り不能、複数の設定ファイル、
-64 KiB を超える設定ファイル、
-glob・正規表現・条件付きルール・manager 固有のオブジェクト設定、対応4パス以外のファイル指定などで
-確認できない場合と、必要なルールがない場合は `warn` とする。
+64 KiB を超える設定ファイルは `warn` とする。
+glob・正規表現・条件付きルール・manager 固有のオブジェクト設定、例のパス以外のファイル指定などで
+確認できない場合と、必要なルールがない場合も `warn` とする。
 プリセットの取得・解決や Renovate 全体の設定検証は行わない。プリセットだけで保護する場合も `warn` が残る。
 ルートの両設定ファイルがない場合、`.github/renovate.json(5)`、`.renovaterc`、
 `.renovaterc.json(5)`、`package.json` の Renovate 設定は手動確認の `warn` とする。
 それらもない場合は、ホスト側の設定や Renovate の有効性を確認できないため `warn` とする。
-自動化をまだ導入していなくても、将来生成する共通 CI を含む同じ 3 パスを保護する。
+自動化をまだ導入していなくても、将来生成する共通 CI を含む例と同じパスを保護する。
 この検査によって必須チェックの終了コードは変わらない。
 
 `pass` はローカルの保護ルールがあるという意味に限る。ホスト側の force、プリセット、
@@ -947,11 +964,11 @@ glob・正規表現・条件付きルール・manager 固有のオブジェク�
 `/^[.]standards/mise[.]project[.]toml$/` を追加し、更新 PR が正本を対象にすることを確認する。
 
 `matchFileNames` は依存のファイルだけでなく lockfile にも一致し、重複スラッシュなども
-matcher の処理で同一視されうる。この検査はその照合を再実装せず、4つの保護対象パスの
-完全一致表記以外を未対応として扱う。保護ルールの後ろに `mise.lock` など別のファイルの
+matcher の処理で同一視されうる。この検査はその照合を再実装せず、例の保護対象パスの
+完全に一致する表記以外を未対応として扱う。保護ルールの後ろに `mise.lock` など別のファイルの
 指定や別表記があれば、干渉しないと断定せず `warn` に戻す。必要な保護ルールを末尾に置く。
 安全な除外でも、同じルール内に対象外のファイル名を混ぜると未対応になる。
-別ファイルのルールは分けて先に置き、例の4パスの保護ルールを末尾に追加する。
+別ファイルのルールは分けて先に置き、例のパスの保護ルールを末尾に追加する。
 大文字小文字の違いや Unicode の別表記も推測せず、例と同じ表記だけを確認する。
 
 ## CORE-TYPESCRIPT-TSRS
@@ -1168,109 +1185,360 @@ dev-standards の `check` と `verify` は、このルール自体を `review_re
 独立 LLM レビューができなければ未評価と記録し、設定済みの保守処理へ引き継ぐ。
 文書の追記だけでレビューの自動実行や修復が実装されたとは扱わない。
 
+## PROCESS-MAIN-DIRECT-RELEASE
+
+### 版を固定して使われるリポジトリは main に直接コミットし、mise run release で公開する
+
+<!-- cspell:words tqer ldflags pipefail -->
+
+GitHub Action や CLI のように、利用先が tag や Release の版を固定して使うリポジトリの流れを決める。
+`.standards/repository.yml` に `release` を設定したリポジトリにだけ適用する。
+設定していないリポジトリは、これまでどおり PR で変更する。
+
+#### 決まり（PROCESS-MAIN-DIRECT-RELEASE）
+
+1. 変更は PR を作らず `main` に直接コミットする。
+2. push の前に、手元の変更（`origin/main..HEAD`）を敵対的レビュー（Codex など）に通す。
+   止める指摘がなくなってから push する。
+3. push の後に、`main` の CI（`release.ciWorkflow` の `release.ciJob`）が通ることを確かめる。
+   通らなければ直すコミットを足し、2 からやり直す。
+4. 公開は `mise run release -- vX.Y.Z` で行う。先に `--dry-run` で確かめる。
+
+版の tag（`vX.Y.Z`）の付け替え・削除と force push はしない。
+大版の tag（`v2` など）を動かすのは、release ワークフローがその大版の最新の版へ動かすときだけにする。
+Renovate の PR と、利用先の更新の PR は PR で扱う。
+
+#### 公開の手順（PROCESS-MAIN-DIRECT-RELEASE）
+
+`mise run release` は `.standards/release/release.sh` を実行する。tag を作る前に、次をすべて確かめる。
+
+- 版が `vX.Y.Z` の形式で、origin の最新の tag より新しいこと
+- `main` ブランチにいて、作業ツリーに未コミットの変更がなく、HEAD が `origin/main` と一致すること
+- `release.versionCommand` を設定したときは、対象のコミットに埋め込まれた版が一致すること
+- 対象のコミットに対する `release.ciWorkflow` の push の実行で、`release.ciJob` が `success` であること
+
+確かめたコミットに軽量 tag を push し、Release を作り、公開後に確かめる。
+途中で止まったら同じコマンドを再実行すると、push 済みの tag から続きを進める。
+Release が作成済みでも `verifyCommand` を実行し、失敗すれば `publishCommand` をもう一度呼んでから確かめ直す。
+確認が通れば `publishCommand` は呼ばない。`publishCommand` がなければ、確認の失敗で止まる。
+
+#### 設定（PROCESS-MAIN-DIRECT-RELEASE）
+
+| キー | 意味 | 省略時 |
+| --- | --- | --- |
+| `ciWorkflow`・`ciJob` | 成功を求める CI のワークフローのファイル名と集約ジョブ名 | 必須 |
+| `versionCommand` | 対象のコミット（`$1`）に埋め込まれた版を `X.Y.Z` で出力するコマンド | 版の一致を確かめない |
+| `publishCommand` | tag（`$1`）、前の tag（`$2`）、コミット（`$3`）を受けて Release を作るコマンド | `gh release create` で作る |
+| `verifyCommand` | 公開後に tag（`$1`）を受けて利用先からの取得を確かめるコマンド | 確かめない |
+
+既存の release ワークフローで公開するリポジトリは、`publishCommand` に次の形を書く。
+ワークフローを tag の上で `workflow_dispatch` で起動し、起動した run の完了と結果を確かめる。
+Release ができたことは `release.sh` が確かめる。
+
+```yaml
+publishCommand: bash .standards/release/release-dispatch.sh "$1" "$3" release.yml -f version="$1"
+```
+
+このとき、ワークフローは tag を作らず、起動した tag を使う。Release がすでにあれば作らずに、残りの手順へ進む。
+再開ではワークフローをもう一度起動しうるので、asset の追加や大版の tag の付け替えも、やり直せる形にする。
+`verifyCommand` でそれらの結果まで確かめる。確かめない手順の失敗は、再実行では直らない。
+
+Go のモジュールは、`verifyCommand` に `bash .standards/release/release-verify-go.sh "$1" cmd/<name>` を書く。
+proxy.golang.org への反映と、`go run <module>/cmd/<name>@vX.Y.Z version` が版を出力することを確かめる。
+版を ldflags で埋め込むなど `go run` では版が出ないときは、パッケージを省いて proxy だけを確かめる。
+
+#### コマンドを書くときの注意（PROCESS-MAIN-DIRECT-RELEASE）
+
+設定の値は、生成する `release` タスクの `env` に入る。
+
+- mise は `env` の中の変数を、`mise run` の時点の環境で展開する。`${name:-既定値}` は定義がなければ既定値になるので使わない。
+  `$name` と `${name}` は、定義がなければ残り、定義があればその値に置き換わる。
+  コマンドの中の変数は、環境にありそうにない名前（`release_sha` など）にする。`$1` などの引数は展開されない。
+- macOS 標準の Bash 3.2 は、`$name、` のように変数の直後の全角文字の一部を変数名に含める。変数は常に `${name}` と書く。
+- `verifyCommand` は `gh api` などの失敗を見逃さないように書く。結果は変数に受け、空なら失敗にする。
+  条件の中（`[ "$(gh api ...)" = ... ]` など）で呼ぶと、失敗が空の値になって見逃す。
+  新しい大版の最初の公開のように、確かめる tag がまだないときも失敗にする。確認が失敗すると、`release.sh` が再実行の案内を出して止まる。
+
+大版の tag（`v2` など）を確かめる例。その大版の最新の版を公開するときに使う。
+古い版を再実行すると、大版の tag は新しい版を指したままなので、この確認は失敗する（公開をもう一度呼んでも直らない）。
+
+```yaml
+verifyCommand: >-
+  set -euo pipefail; release_major="${1%%.*}"; release_sha="$(gh api "repos/${GH_REPO}/commits/$1" --jq .sha)"; release_major_sha="$(gh api "repos/${GH_REPO}/commits/${release_major}" --jq .sha)" || release_major_sha=""; [ -n "${release_sha}" ] && [ "${release_sha}" = "${release_major_sha}" ] || { echo "release: ${release_major} が $1（${release_sha}）を指していない（${release_major_sha}）" >&2; exit 1; }
+```
+
+#### 配布と検証の範囲（PROCESS-MAIN-DIRECT-RELEASE）
+
+`release` を設定すると、`plan` と `apply` が `.standards/release/` の手順と `release` タスクを生成する。
+`release` タスクを `.standards/tasks.project.toml` や `.standards/mise.project.toml` に定義していると止まる。
+`check` と `verify` は流れの遵守を検査せず、判断を `review_required` として報告する。
+
 ## PROCESS-PROJECT-TRACKING
 
-### Issue と横断 Projects に作業の状態と根拠を残す
+### tqer39/roadmap に作業の状態と根拠を残す
 
-進捗管理を設定した対象リポジトリで、依頼を受けた主担当のエージェント（Codex など）が、
-作業開始時、意味のある進捗があったとき、作業終了前に GitHub を更新する。
+<!-- cspell:words tqer -->
+
+進捗管理を設定した対象リポジトリで、Claude・Codex・Orca のボットを含む主担当エージェントが、
+作業開始時、意味のある進捗があったとき、作業終了前に tqer39/roadmap を更新する。
 他のエージェントにも配布されるが、更新は主担当に集約する。
-読み取り専用のレビュー、委譲された子作業、GitHub への書き込みを禁止された依頼では更新せず、結果を主担当へ返す。
-機能追加、修正、調査、運用作業を対象とし、記録済み情報だけで答える短い質問には新規 Issue を作らない。
-Issue を依頼・受入条件・経過・証拠の正本、横断 Project の Status を一覧で見る作業状態の正本とする。
+読み取り専用のレビュー、委譲された子作業、roadmap への書き込みを禁止された依頼では更新せず、結果を主担当へ返す。
+コードを書く作業や、プロジェクトとして管理が必要な調査・運用作業を対象とし、記録済み情報だけで答える短い質問には新規タスクを作らない。
+取り組み（initiative）とタスクの正本は tqer39/roadmap とする。Linear や GitHub Projects には書かない。
 会話の終了、コミット、PR 作成だけを完了と扱わない。
 
 #### 設定の確認（PROCESS-PROJECT-TRACKING）
 
-開始時に利用先の `docs/project-management.md` を読み、対象 Project の URL、対象リポジトリ、
-Status の対応、日付フィールド、タイムゾーン、完了条件を確認する。
+開始時に利用先の `docs/project-management.md` を読み、対象リポジトリと取り組みの対応、完了条件を確認する。
 この文書は利用先が管理する固有設定とし、共通ルールの再生成で上書きしない。
 利用先に設定がなければ、`.standards/lock.json` を読む。
 `repository` と `version` から採用元と採用版を特定し、
 そのリポジトリの `v<version>` タグの `docs/project-management.md` を取得する。
 既定ブランチの最新版へ暗黙に切り替えず、タグや文書がなければ更新しない。
 対象リポジトリに含まれる場合だけその共通設定を使う。
-個人の Project URL を共通ルールへ固定しない。
-対象外では Issue 作成も Project 更新もしない。
-対象内で設定を取得できない場合、未設定の場合は不足をユーザーへ報告する。
-別の Project やラベルを勝手に作らない。既存設定で許可された更新は、区切りのたびに再承認を求めず実行する。
+個人の取り組み名やタスク ID を共通ルールへ固定しない。
+対象外ではタスクを自動作成しない。対象内で設定を取得できない場合は不足をユーザーへ報告する。
 
-Issue は対象リポジトリで検索し、依頼内容と受入条件が一致するものを再利用する。
-検索で候補が返らない場合も、作成直前に対象リポジトリの直近の Issue 一覧と本文を照合する。
-検索結果が空であることだけでは不存在と判断しない。重複が見つからなければ作成し、
-目的、範囲、受入条件のチェックリスト、検証方法を記す。
-複数の作業にまたがる機能は親 Issue と子 Issue、必要なら Milestone でまとめる。
-異なるリポジトリの作業は相互リンクし、独立して完了を判断できる単位にする。
-担当や他の進行中の会話を確認し、並行作業の状態を一方的に巻き戻さない。
+管理先を tqer39/roadmap とすることと、Linear や GitHub Projects には書かないことは、このルールが優先する。
+利用先の固有設定は、roadmap の中の取り組みとの対応と完了条件にだけ適用する。
+固有設定に別の管理先が書かれていても、その管理先には書かない。
+旧管理先（Linear や GitHub Projects）だけを書いた固有文書が残っている場合は、
+roadmap にそのリポジトリを扱う取り組みがあると確かめられるときだけ roadmap を更新する。
+確かめられなければ roadmap も旧管理先も更新せず、固有文書の更新が必要なことを報告して止める。
+
+#### 書き方（PROCESS-PROJECT-TRACKING）
+
+取り組み・タスクの作り方、状態、依存関係、親子関係、PR の関連付けは tqer39/roadmap の `AGENTS.md` に従う。
+CLI や MCP の使い方は roadmap 側の記述を正とし、このルールや利用先の文書に推測で書き写さない。
+roadmap の実装は移行中のため、作業のたびに最新の `AGENTS.md` を読み直す。
+roadmap を読めない、または書き込めない場合は、未反映の内容をユーザーへ報告し、別の管理先へ代わりに書かない。
 
 #### 開始・進捗・終了（PROCESS-PROJECT-TRACKING）
 
-| 契機 | Issue に残すこと | Project に反映すること |
-| --- | --- | --- |
-| 開始・再開 | 着手日時、今回の範囲、受入条件、次の行動。既存の作業経過も読む | 未登録なら追加。作業中にし、初回の開始日を記録 |
-| 進捗 | 完了した条件、検証結果と根拠、残条件、次の行動 | 現在の段階と最終更新日。必要なら合意済みの目標日 |
-| レビュー・CI 待ち | PR、対象コミット、検証済みの範囲、待っている条件 | レビュー待ち。完了日を入れない |
-| 停止・判断待ち | 阻害要因、必要な判断・依存先、再開条件。意図的な中断も記す | 保留。完了日を入れない |
-| 完了 | 受入条件を満たす証拠、検証日時、結果、関連 PR・公開先 | 完了にし、完了日と最終更新日を記録 |
-| 中止 | 中止理由と代替・重複先。実装完了と区別する | 中止にする。成功として完了日を入れない |
+| 契機 | roadmap のタスクに残すこと |
+| --- | --- |
+| 着手前 | 既存のタスクを検索し、なければ目的と範囲がわかるタスクを作る |
+| 開始・再開 | 実際の段階へ状態を更新する。既存の経過も読む |
+| 進捗 | 完了した条件、検証結果と根拠、残条件 |
+| レビュー・CI 待ち | 状態の更新と、作った Issue・PR の URL |
+| 停止・判断待ち | 依存先、または依存で表せない人・外部の待ち |
+| 完了・中止 | 受入条件を満たす証拠。中止は理由を残し、実装完了と区別する |
 
-進捗は、実装から検証へ移ったとき、検証が失敗したとき、PR を作ったとき、阻害要因が変わったときに更新する。
-長い作業では少なくとも区切りごととユーザーへの状況報告時に反映し、変化のない実況は投稿しない。
-日時にはタイムゾーンを付け、検証結果には対象コミットまたは未コミットの状態を明示する。
-最終更新日は有意な進捗を記録した日とし、変化のない確認だけで更新しない。
-日付フィールドは設定したタイムゾーンの日付を使い、開始日は再開のたびに上書きしない。
-期限はユーザーの指定か合意がある場合だけ設定し、未定は空欄にする。推測で進捗率や完了予定を埋めない。
-
-#### 完了の判断（PROCESS-PROJECT-TRACKING）
-
-Issue の受入条件を先に読み、実装済み、検証済み、マージ済み、公開済み、利用者確認済みを区別する。
-公開や利用者確認が受入条件に含まれるなら、マージ後も Issue を開いたまま残す。
-すべて満たしたときだけチェックリスト、Issue のクローズ、Project の完了を整合させる。
-PR のマージだけで完了する Issue には `Closes #N` を使えるが、残条件がある Issue には `Refs #N` を使う。
-未完了の条件を別 Issue に移すときは、元の受入範囲を黙って縮めず、変更の根拠と相互リンクを残す。
-再開する場合は完了日を消し、Issue と Status を実際の状態に戻す。
-他の担当の未完了範囲が残る場合は、今回の作業結果だけを追記する。
+進捗は、実装から検証へ移ったとき、PR を作ったとき、阻害要因が変わったときに更新する。
+変化のない実況は書かない。推測で進捗率や期限を埋めない。
+未マージの PR はレビュー待ちとして残す。公開や利用者確認が受入条件に含まれるなら、その確認まで完了にしない。
 
 #### 重複と失敗を防ぐ（PROCESS-PROJECT-TRACKING）
 
-検索と直近一覧の照合でも、同時作成による重複を完全には防げない。
-Issue 作成後と有意な進捗を記録するときにも、同じ依頼・受入条件の未完了 Issue を検索する。
-一覧で照合する場合はページを省略せず、重複がないか確認する。
-同じ依頼・受入条件で現在も追跡中の未完了 Issue が複数ある場合、作成日時が早いもの（同時刻なら Issue 番号が小さいもの）を先行 Issue とする。
-完了・中止済みの過去の Issue だけを根拠に現在の追跡を閉じない。自分の Issue が先行する場合も相互リンクを残す。
-自分が作った Issue が後発の場合だけ、先行 Issue の経過と担当を確認し、
-自分が重複作成した Issue の固有の観測・証拠を先行 Issue へ集約して相互リンクを残す。
-自分が管理する関連 PR の参照先も先行 Issue へ揃える。その重複 Issue は重複を理由に中止・クローズし、Project は設定済みの中止状態にする。
-他の担当の Issue を一方的に閉じたり、重複の解消を実装完了として扱ったりしない。
-
-更新前に Issue と Project item を再取得し、Issue URL が一致する既存 item を使う。
-一覧の既定件数だけで不存在を判断せず、全件取得または対象 URL の絞り込みを行う。
-人間の本文・コメント・担当・目標日や、他の作業の結果を消さない。
-チェックリストは今回確認できた項目だけ更新し、コメントは日時付きの短い経過として追加する。
-同じ内容を再送する前に最新の記録を読み、部分成功した更新は未反映の部分だけ再試行する。
-更新後は Issue、Status、日付を読み直し、成功応答だけでなく保存された値を確認する。
-
-権限不足、通信失敗、設定不足、利用上限では、失敗した操作と未反映の内容を報告する。
-Issue だけ更新できた場合も Project が更新済みとは言わない。
+タスクを作る前に、同じ依頼・受入条件のタスクが開いていないか確認し、あれば再利用する。
+作成前の検索だけでは、複数のエージェントが同時に検索してから作る重複を防げない。
+タスクを作ったあとにも、同じ依頼と受入条件を持つ開いたタスクをもう一度探す。
+2 件以上あれば、開いた候補のうちタスク ID の番号がいちばん小さいものを主タスクとする。
+どの担当も同じ主タスクを選べるよう、日時ではなく ID の番号だけで決める。
+閉じたタスクだけを根拠に、現在追跡しているタスクを閉じない。
+自分が作ったタスクが主タスクでない場合だけ、主タスクの経過と担当を確かめ、
+その重複タスクに主タスクへの相互リンクを付けて、固有の経過と証拠を主タスク側にまとめる。
+自分が管理する PR の関連付けも主タスクへ揃え、その重複タスクは重複を理由に閉じる。
+主タスクを他の担当が進めている場合は、同じ実装を並行して続けず、その担当と分担を確かめてから再開する。
+他の担当のタスクを一方的に閉じたり、重複の解消を実装完了として扱ったりしない。
+タスクの探し方、ID の確かめ方、リンク、重複の閉じ方の具体的な書き方は tqer39/roadmap の `AGENTS.md` を参照する。
+人間や他の担当が書いた内容、他の作業の状態を消したり巻き戻したりしない。
+更新後は保存された値を読み直して確認する。
+権限不足、通信失敗、設定不足では、失敗した操作と未反映の内容を報告する。
 独立して進められる開発・検証は継続し、終了時に残った同期内容をユーザーへ示す。
-認証情報や会話全文を Issue に貼らず、公開先に記録してよい要約と証拠だけを残す。
+認証情報や会話全文を roadmap に書かず、記録してよい要約と証拠だけを残す。
 
-#### 一覧と実行方法（PROCESS-PROJECT-TRACKING）
+#### 検証の範囲（PROCESS-PROJECT-TRACKING）
 
-横断 Project はリポジトリ別の表、Status 別のボード、保留・レビュー待ちの絞り込みを用意する。
-表には Repository、Title、Status、開始日、目標日、完了日、最終更新日、親 Issue、子 Issue の進捗を表示する。
-Status と同じ段階を示すラベルは追加せず、既存ラベルは分類用途として保持する。
-自動クローズや Project のワークフローが受入条件より先に完了へ移さないか、初回設定時に確認する。
+このルールは主担当エージェントが作業の区切りで実行する手順であり、常駐同期や hooks による外部書き込みを追加しない。
+`check` と `verify` は roadmap への反映を検証・代行せず、`review_required` と報告する。
 
-接続ツールで対応できる操作は接続ツールを使い、Projects 操作がなければ GitHub CLI を使う。
-初回には Projects の読み取り・書き込み権限を確認する。
-CLI では `gh project view`、`field-list`、`item-list` で現在値と ID を取得し、
-`item-add`、`item-edit` で対象 Issue の item だけを更新する。
-フィールドや選択肢の ID は環境ごとに取得し、他の Project の値を流用しない。
-CLI の対応構文は公式マニュアルと実行環境の `--help` を確認する。
+## PROCESS-SECRETS-DEPLOY
 
-このルールは主担当のエージェントが作業の区切りで実行する手順であり、常駐同期や hooks による GitHub 書き込みを追加しない。
-`check` と `verify` は、この進捗ルールの GitHub への反映を検証・代行せず、`review_required` と報告する。
+### 秘密の値とデプロイの流れを決まった名前と置き場所で扱う
+
+<!-- cspell:words tqer kazokubi quilna -->
+
+プロダクトの秘密の値（API トークン、OAuth の client secret、webhook の URL など）と、
+それを使うデプロイの流れを、決まった名前と置き場所で扱う。
+新しいプロダクトを立てるとき、既存のプロダクトの秘密の値を足す・入れ替えるとき、
+デプロイのワークフローを書くときに適用する。
+
+#### 秘密の値を出さない（PROCESS-SECRETS-DEPLOY）
+
+- 秘密の値をログ、会話、コマンドの引数、ファイル、PR、issue、通知に出さない。
+  エージェントは vault・項目・Secret の名前と構成だけを扱い、値を読み出して表示しない。
+- 値を渡すときは標準入力か、子プロセスの環境変数を使う。引数はプロセスの一覧から見える。
+- 値を Terraform の変数やリソースに通さない。state に残る。
+
+#### 1Password の vault（PROCESS-SECRETS-DEPLOY）
+
+| vault | 置くもの |
+| --- | --- |
+| `shared-secrets` | 複数のプロダクトで共通の認証情報（Discord の管理用ボットなど）の正本 |
+| `<product>-secrets` | そのプロダクトで使う値。共通の値が要るときも、ここに写したものを使う |
+| `admin-secrets` | 人のログインでしか読ませない管理用の値（下の一覧） |
+
+プロダクトで共通の値が要るときは、人がその値を `shared-secrets` から `<product>-secrets` へ写す。
+エージェントは値を写さない。
+どのプロダクトがどの共通の値の写しを持つかは、`tqer39/secrets-ops` の一覧に名前だけで残す。
+1Password の Private vault はサービスアカウントに権限を付けられないので、プロダクトの値の置き場所にしない。
+管理用の値も Private vault には置かず、専用の vault `admin-secrets` に置く。
+`admin-secrets` は、どのサービスアカウントにも読ませない。人のログインでだけ読む。
+`admin-secrets` に置くのは、次の 4 つだけとする。
+
+- Cloudflare の発行用トークン（項目 `cloudflare-token-minter`。「Cloudflare のトークン」の節）
+- サービスアカウントのトークンの控え（項目 `<product>-op-service-account`。「トークンの置き場所」の節）
+- Sync 用の GitHub App の鍵（「デプロイで使う値」の節）
+- Sync 用トークンの控え。Cloudflare の Worker 書き込み用トークンの控えは、項目 `<product>-cloudflare-sync` とする。
+  その正本は secrets-ops の GitHub environment `<product>` の Secret とする
+
+#### サービスアカウント（PROCESS-SECRETS-DEPLOY）
+
+- プロダクトごとに 1 つ作り、名前は `<product>` とする。
+- 権限は `<product>-secrets` の `read_items` だけ。`shared-secrets` は読ませず、`write_items` なども付けない。
+- 期限は付けない（`--expires-in` を渡さない）。1Password CLI の `--expires-in` は 90 日未満しか受け付けないため。
+- 期限が無い代わりに、トークンが漏れたときは作り直して古いものを消し、サービスアカウントが不要になったときは作り直さずに消す。
+  - 漏れたときは、新しいものを待たずに古いサービスアカウントを先に消す。そのあとで作り直し、
+    新しいトークンを「トークンの置き場所」の 3 か所に置く。置き終わるまで Sync は止まる。
+  - 漏れていない作り直し（権限を変えるときなど）は、新しいトークンを 3 か所すべてに置いてから古いものを消す。
+  - 作り直しと削除も人の承認 1 回で行う。
+- 作成後に vault の権限は足せない。`<product>-secrets` の vault を先に作り、そのあとでサービスアカウントを作る。
+  権限を変えるときも作り直す。
+- サービスアカウントは別のサービスアカウントを作れない。作成は人が手元で 1 回承認して行う。
+
+#### トークンの置き場所（PROCESS-SECRETS-DEPLOY）
+
+1Password を読めるトークン（`OP_SERVICE_ACCOUNT_TOKEN`）は、次の 3 か所にだけ置く。
+
+| 置き場所 | 名前 |
+| --- | --- |
+| private の `tqer39/secrets-ops` の GitHub Secrets | プロダクトごとの environment に置く |
+| 手元のキーチェーン | サービス `<product>-op`、アカウント `service-account` |
+| トークンの控え | `admin-secrets` の項目 `<product>-op-service-account` |
+
+プロダクトのリポジトリ（roadmap など）の GitHub Secrets には置かない。
+手元で使うときは、キーチェーンからトークンを読み、`op` の子プロセスにだけ
+`OP_SERVICE_ACCOUNT_TOKEN` で渡す。シェルの環境変数に置いたままにしない。
+
+#### 実行物の置き場所（PROCESS-SECRETS-DEPLOY）
+
+| 作業 | 置き場所 |
+| --- | --- |
+| 1Password と手元の準備（vault、サービスアカウント、キーチェーン、secrets-ops の environment） | private の専用リポジトリ `tqer39/secrets-ops` の mise タスク |
+| 1Password からプロダクトへの Sync のワークフロー | `tqer39/secrets-ops` |
+| GitHub の設定（リポジトリ、ruleset、environment、variables） | terraform-github |
+| Discord のチャンネルと webhook | `tqer39/secrets-ops` の mise タスク、または人の操作 |
+| Cloudflare のリソース | 各プロダクトの `infra/` |
+
+Custom Domain は各プロダクトの `infra/` の Terraform だけが持つ。
+デプロイ（wrangler）の設定に routes や Custom Domain を書かず、二重に管理しない。
+
+Custom Domain は、Worker の最初のデプロイのあとでないと付けられない（Cloudflare の code 100124 で失敗する）。
+そのため `infra/` の最初の Terraform apply は Custom Domain なしで行い、Worker・D1・KV などだけを作る。
+Worker の最初のデプロイを終えて本番の版と binding を確かめてから、Custom Domain を足して apply し直す。
+ドメインを足す plan には、Custom Domain の作成だけが出ることを確かめる。
+
+Discord のチャンネルと webhook は、各プロダクトの `infra/` では作らない。
+管理用ボットのトークンは `shared-secrets` にあり、プロダクトのサービスアカウントは読めないため。
+作ったあとは、webhook の URL だけを `<product>-secrets` に入れる。
+
+dev-standards はこの決まりだけを配り、上の実行物を持たない。
+権限の強い処理を、公開リポジトリや自律保守の生成物に載せない。
+
+#### デプロイで使う値（PROCESS-SECRETS-DEPLOY）
+
+- Sync のワークフローは、プロダクトのサービスアカウントで `<product>-secrets` を読み、次の 2 つの配布先に入れる。
+  プロダクトのリポジトリに入るのは、Sync が入れた値（Cloudflare のトークンなど）だけとする。
+
+  | 配布先 | 入れる値の例 | 入れない値 |
+  | --- | --- | --- |
+  | CI 用（プロダクトのリポジトリの GitHub Secrets） | Cloudflare のデプロイ用トークン | Worker の実行時の値 |
+  | Worker の実行時用（Worker の secret） | GitHub App の client secret、Cookie の署名の鍵 | Cloudflare のデプロイ用トークン |
+
+- 配布先ごとに入れてよいキーを、secrets-ops の一覧で名前だけで決める。
+  Sync は一覧にないキーを入れない。1 つのキーを両方の配布先に入れない。
+- 値は secrets-ops の Sync で入れる。手で GitHub Secrets や Worker の secret に貼らない。
+  1Password の値を変えたら Sync を流す。
+- Sync が GitHub Secrets や Worker の secret を書く資格情報は、プロダクトのサービスアカウントが届かない場所に分ける。
+  - secrets-ops の側にだけ置き、どの `<product>-secrets` にも、どのサービスアカウントが読める vault にも置かない。
+    控え（GitHub App の鍵、Sync 用トークンの控え）は `admin-secrets` に置く。
+  - 権限は、書き込みに使う API が受け付ける最小のものを配布先ごとに使う。
+
+    | 配布先 | 資格情報の権限 | 絞り方 |
+    | --- | --- | --- |
+    | CI 用（GitHub Secrets） | GitHub App の Repository permission「Secrets: write」（Metadata: read は自動で付く） | App は対象のリポジトリだけにインストールし、実行のたびにトークンを対象の 1 リポジトリに絞る |
+    | Worker の実行時用（Worker の secret） | Cloudflare の Worker の secret の更新 API が受け付ける権限のうち、Individual Workers Editor | 対象の Worker だけに付ける。Workers Scripts Write など、アカウントのすべての Worker に及ぶ権限は使わない |
+
+  - 上の権限では Secret 名までは絞れない。Secret 名ごとの制限は、Sync の許可リスト（secrets-ops の一覧）で行う。
+- Cloudflare のデプロイ用 API トークンはプロダクトごとに分け、`<product>-secrets` に置く。
+  権限はそのプロダクトのデプロイに要るものに絞り、トークンを作る権限（API Tokens Write）を持つトークンは使わない。
+  ただし D1 の権限はアカウント単位でしか絞れない。
+  同じアカウントのほかのプロダクトの D1 は、トークンを分けても守りきれない。これは受け入れたうえで分ける。
+  トークンの種類と権限は次の節に従う。
+- Sync の結果は、Discord の Sync 専用のチャンネルへ通知する。通知には値も `op://` などの参照も載せない。
+- プロダクトの通知の webhook の URL は `<product>-secrets` に置く。
+
+#### Cloudflare のトークン（PROCESS-SECRETS-DEPLOY）
+
+Cloudflare のトークンは役目ごとに分ける。
+
+| トークン | 権限 | 期限 | 置き場所 |
+| --- | --- | --- | --- |
+| 発行用 | アカウント所有。Account API Tokens Write だけ | 1 年 | `admin-secrets` の `cloudflare-token-minter` |
+| infra | Terraform が作るリソースに要るもの | 1 時間 | 保存しない |
+| デプロイ用 | 対象の Worker だけに付けた Editor と、D1 Write。zone の権限は付けない | 1 年 | `<product>-secrets` |
+| Sync 用（Worker 書き込み用） | 対象の Worker だけに付けた Editor だけ | 1 年 | 正本は secrets-ops の GitHub environment `<product>` の Secret、控えは `admin-secrets` の `<product>-cloudflare-sync` |
+
+- 発行用トークンは、ほかのトークンを作るためだけに使う。人が作り、期限が来る前に作り直す。
+  Terraform の実行やデプロイには使わない。
+- infra トークンは、Terraform を流すたびに発行用トークンから作り、実行が終わったら消す。
+  値は子プロセスの環境変数で Terraform に渡し、変数やファイルに残さない。
+- デプロイ用と Sync 用のトークンは、Terraform で作らない。state に値が残る。
+- Sync 用のトークンは、デプロイ用のトークンと分ける。プロダクトのサービスアカウントとプロダクトのリポジトリから読めない場所に置く。
+  個別の Worker の Editor は secret 以外（コードなど）も更新できるので、分けてもコードの書き換えまでは防げない。
+
+#### 共通の値を入れ替える（PROCESS-SECRETS-DEPLOY）
+
+`shared-secrets` の正本だけを更新しても、`<product>-secrets` に写した値は変わらない。
+共通の値は次の順で入れ替える。
+
+1. 新しい値を作り、`shared-secrets` の正本を更新する。
+2. secrets-ops の一覧で写しを持つプロダクトを確かめ、そのすべての `<product>-secrets` の写しを更新する。
+3. 各プロダクトの Sync を流し、成功したことを確かめる。
+4. すべてのプロダクトで確かめたあとで、古い値を失効させる。
+
+#### 既存のプロダクトの移行（PROCESS-SECRETS-DEPLOY）
+
+リポジトリに 1Password のトークンを置き、デプロイで 1Password から直接読んでいる既存のプロダクト（kazokubi、quilna）は、
+secrets-ops の Sync が動いてから、この決まりに移す。
+それまでは今の形のままでよい。移行は各プロダクトの担当が行う。
+
+#### 人が残る手順（PROCESS-SECRETS-DEPLOY）
+
+次の手順はエージェントが自分で行わず、必要になった時点でオーナーに頼む。
+頼むときは、手順と、終わったあとに置く vault・項目の名前を伝え、値そのものは受け取らない。
+
+プロダクトごと:
+
+- ログイン用の GitHub App の作成の画面での承認（manifest のクリック）
+- サービスアカウントの作成、漏れたときの作り直し、不要になったときの削除の承認
+- 共通の値を `shared-secrets` から `<product>-secrets` へ写すことと、入れ替えのときの写しの更新
+- Terraform の plan を見て apply を承認する
+- terraform-github などの PR のマージ
+
+最初の 1 回だけ:
+
+- Cloudflare のアカウントの作成
+- Cloudflare の発行用トークンの作成（年 1 回の作り直し）
+- Discord の管理用ボットの作成
+- `shared-secrets` の作成と共通の値の登録
+- ドメインの購入
+
+#### 検証の範囲（PROCESS-SECRETS-DEPLOY）
+
+このルールはエージェントと人の手順であり、1Password、GitHub、Cloudflare の状態を検査しない。
+`check` と `verify` は遵守を判定せず、`review_required` と報告する。
 
 ## PROCESS-WORKTREE
 

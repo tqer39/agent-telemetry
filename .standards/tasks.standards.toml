@@ -56,6 +56,7 @@ run_windows = '.\.standards\cache\dev-standards.exe feedback'
 depends = ["standards:runtime-check"]
 
 
+# cspell:words LASTEXITCODE tqer
 ["standards:runtime-check"]
 hide = true
 run = "{% set lock = read_json(path='.standards/lock.json') %}{% if lock.version is matching(pat=\"^[0-9]+[.][0-9]+[.][0-9]+$\") and lock.bundleSha256 is matching(pat=\"^[0-9a-f]{64}$\") %}actual=$(./.standards/cache/dev-standards version 2>/dev/null) || actual=''\nif [ \"$actual\" != 'dev-standards {{ lock.version }} bundle={{ lock.bundleSha256 }}' ]; then\n  if ./.standards/cache/dev-standards runtime-check >/dev/null 2>&1; then exit 0; fi\n  echo '採用版の CLI を選択できません。mise run standards:cache-install を実行してください。' >&2\n  exit 1\nfi{% else %}echo 'ロックの識別子が不正です。' >&2; exit 1{% endif %}"
@@ -63,7 +64,7 @@ run_windows = "powershell -NoProfile -Command \"{% set lock = read_json(path='.s
 
 ["standards:cache-install"]
 description = "設定を変更せずロックの採用版の CLI をキャッシュへ配置"
-tools = { go = "1.27.4" }
+tools = { go = "1.27.5" }
 run = """{% set lock = read_json(path='.standards/lock.json') %}{% if lock.version is matching(pat="^[0-9]+[.][0-9]+[.][0-9]+$") %}go run github.com/tqer39/dev-standards/cmd/dev-standards@v{{ lock.version }} install-runtime --repo .{% else %}exit 2{% endif %}"""
 
 ["standards:install"]
