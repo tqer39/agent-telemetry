@@ -36,12 +36,18 @@ def main(args: list[str] | None = None) -> int:
         abi = subprocess.check_output(
             [str(node), "-p", "process.versions.modules"], text=True
         ).strip()
-        npm_cache = Path(env.get("npm_config_cache") or Path.home() / ".npm")
-        env["npm_config_cache"] = str(npm_cache / f"node-abi-{abi}")
+        # 環境変数や .npmrc の設定を尊重するため、キャッシュの場所は npm に解決させる。
+        npm_cache = subprocess.check_output(
+            [str(node), str(npx.with_name("npm-cli.js")), "config", "get", "cache"],
+            env=env,
+            text=True,
+        ).strip()
+        abi_cache = Path(npm_cache) / f"node-abi-{abi}"
         result = subprocess.run(
             [
                 str(node),
                 str(npx),
+                f"--cache={abi_cache}",
                 "--yes",
                 "--prefer-offline",
                 f"--package=renovate@{RENOVATE_VERSION}",

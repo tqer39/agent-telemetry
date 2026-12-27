@@ -22,7 +22,7 @@ def pinned_runtime(tmp_path, monkeypatch):
     node.touch()
     npx.touch()
     monkeypatch.setattr(validator.shutil, "which", lambda _: str(tmp_path / "mise"))
-    outputs = {"node": str(node), "npx": str(npx), "process.versions.modules": "147\n"}
+    outputs = {"node": str(node), "npx": str(npx), "process.versions.modules": "147\n", "cache": f"{tmp_path / 'npm-cache'}\n"}
     monkeypatch.setattr(validator.subprocess, "check_output", lambda args, **_: outputs[args[-1]])
     return node, npx
 
@@ -45,24 +45,45 @@ def test_uses_pinned_node_for_npx_and_child_processes(pinned_runtime, monkeypatc
     assert not kwargs.get("shell", False)
 
 
-@pytest.mark.parametrize("configured", [None, "custom-cache"])
-def test_npm_cache_is_separated_by_node_abi(pinned_runtime, monkeypatch, tmp_path, configured):
-    monkeypatch.setattr(validator.Path, "home", lambda: tmp_path)
-    if configured is None:
-        monkeypatch.delenv("npm_config_cache", raising=False)
-        base = tmp_path / ".npm"
-    else:
-        base = tmp_path / configured
-        monkeypatch.setenv("npm_config_cache", str(base))
-    envs = []
+def test_npm_cache_is_separated_by_node_abi(pinned_runtime, monkeypatch, tmp_path):
+    calls = []
 
-    def run(args, **kwargs):
-        envs.append(kwargs["env"])
+    def run(args, **_):
+        calls.append(args)
         return subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr(validator.subprocess, "run", run)
     assert validator.main(["renovate.json5"]) == 0
-    assert envs[0]["npm_config_cache"] == str(base / "node-abi-147")
+    assert f"--cache={tmp_path / 'npm-cache' / 'node-abi-147'}" in calls[0]
+
+
+@pytest.mark.parametrize("source", ["NPM_CONFIG_CACHE", "npm_config_cache", "npmrc"])
+def test_npm_cache_setting_is_respected(monkeypatch, tmp_path, source):
+    """Use the real pinned npm so that its own config resolution is exercised."""
+    for key in [key for key in os.environ if key.lower() in ("npm_config_cache", "npm_config_userconfig")]:
+        monkeypatch.delenv(key)
+    configured = tmp_path / "configured"
+    userconfig = tmp_path / "npmrc"
+    userconfig.write_text(f"cache={configured.as_posix()}\n" if source == "npmrc" else "")
+    monkeypatch.setenv("NPM_CONFIG_USERCONFIG", str(userconfig))
+    if source != "npmrc":
+        monkeypatch.setenv(source, str(configured))
+    calls = []
+    real_run = subprocess.run
+
+    def run(args, **kwargs):
+        # check_output も内部で run を呼ぶので、npx の起動だけを置き換える。
+        if "renovate-config-validator" not in args:
+            return real_run(args, **kwargs)
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(validator.subprocess, "run", run)
+    monkeypatch.chdir(SCRIPT.parents[2])
+    assert validator.main(["renovate.json5"]) == 0
+    (cache,) = [arg.removeprefix("--cache=") for arg in calls[0] if arg.startswith("--cache=")]
+    assert Path(cache).parent == configured
+    assert Path(cache).name.startswith("node-abi-")
 
 
 @pytest.mark.parametrize(
