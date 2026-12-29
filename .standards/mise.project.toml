@@ -32,8 +32,9 @@ description = "Write Desktop/CLI telemetry settings (with backups)"
 run = "mise exec -- python scripts/apply-client-config.py --apply"
 
 [tasks.report]
-description = "Per-session table straight from local transcripts (no Docker)"
-run = "uv run --project session-indexer session-indexer report"
+description = "Weekly token usage by repository, kind and model from local transcripts (no Docker)"
+# Codex compresses older logs with Zstandard, which needs Python 3.14+; without them the previous week looks too small.
+run = "uv run --isolated --python '>=3.14' --locked --project session-indexer python -m agent_telemetry.weekly"
 
 [tasks.verify]
 description = "Tail what reaches the collector (set DEBUG_VERBOSITY=detailed in .env first)"

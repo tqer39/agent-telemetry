@@ -30,7 +30,11 @@ mise run client:apply           # write them (backups are created)
 open http://127.0.0.1:3000      # dashboards in the "Agent Telemetry" folder
 ```
 
-No Docker? `mise run report` prints the per-session table straight from the transcripts.
+No Docker? `mise run report` reads the transcripts directly and shows where tokens went in the last 7 days,
+compared with the 7 days before: by repository (or Orca bot), kind (input, cache write, cache read, output) and model,
+plus the sessions whose context grew largest. Use `--days N`, `--top N` or `--json` to change the output.
+See the [detailed guide](docs/local-usage.ja.md#週次の集計mise-run-report) for the counting rules.
+`uv run --project session-indexer session-indexer report` still prints the per-session table.
 
 Loki and Tempo are built locally from their upstream images with a static BusyBox
 `wget` for readiness checks. Their non-root users and entrypoints are inherited.
@@ -126,7 +130,7 @@ uv run --locked --project session-indexer agent-telemetry --analyze --from-repor
 
 Reports exclude transcript bodies, tool arguments and result text. They include private metadata such as
 session IDs, repository names, local paths and timestamps; review them before sharing.
-No LLM, API key or external service is used. `mise run report` remains the existing table report.
+No LLM, API key or external service is used. `mise run report` covers the weekly summary.
 Plaintext and gzip work on the pinned Python 3.13; Zstandard requires a Python build with
 `compression.zstd` (3.14+). Unsupported compressed files are counted and skipped.
 The optional `mise run usage:hook-config` prints advisory hook configuration without installing it.
