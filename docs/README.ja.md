@@ -38,7 +38,10 @@ mise run client:apply           # 設定を書き込む（バックアップを�
 open http://127.0.0.1:3000      # 「Agent Telemetry」フォルダにダッシュボードがある
 ```
 
-Docker を使わない場合は `mise run report` を実行してください。会話記録を直接読んで、セッションごとの集計表を出力します。
+Docker を使わない場合は `mise run report` を実行してください。会話記録を直接読み、直近 7 日のトークンの使い道を、その前の 7 日と比べて表示します。
+リポジトリ（または Orca のボット）、種類（入力・キャッシュ書き込み・キャッシュ読み取り・出力）、モデルごとの合計と、文脈が大きくなったセッションの上位が出ます。
+`--days N`、`--top N`、`--json` で出力を変えられます。数え方は[詳しい説明](local-usage.ja.md#週次の集計mise-run-report)を参照してください。
+セッションごとの集計表は `uv run --project session-indexer session-indexer report` で出力できます。
 
 Loki と Tempo は、readiness 検査用の静的 BusyBox `wget` を上流イメージに追加してローカルでビルドします。
 非 root ユーザーとエントリーポイントは上流の設定を引き継ぎます。
@@ -121,7 +124,7 @@ uv run --project session-indexer session-indexer schema ~/.codex/sessions/2026/1
 
 ## ローカルの利用量・改善候補レポート
 
-既存の `mise run report` に加え、外部サービスを使わずにHTML/JSONレポートと改善候補を生成できます。
+週次の集計（`mise run report`）に加え、外部サービスを使わずにHTML/JSONレポートと改善候補を生成できます。
 
 ```bash
 mise run usage:report -- --timezone Asia/Tokyo

@@ -13,6 +13,18 @@ FORMATS = {
 }
 
 
+DIAGNOSTIC_LABELS = {
+    "invalid_lines": "不正・書込途中の行",
+    "unreadable_files": "読取不可ファイル",
+    "unsupported_files": "未対応形式のファイル",
+    "usage_without_timestamp": "日時不明の使用量",
+    "corrupt_compressed_files": "破損または読取不可の圧縮ファイル（全体を除外）",
+    "zstd_unavailable_files": "Zstandard未読取（compression.zstd対応のPython 3.14以降が必要）",
+    "estimated_responses": "累積値の差分から推定した応答（応答数と文脈は目安）",
+    "duplicate_files": "同名ログの圧縮版を重複除外",
+}
+
+
 def render(data):
     def e(value):
         return escape(str(value))
@@ -239,16 +251,7 @@ def render(data):
     <h3>消費の大きいセッション（上位20件）</h3>{ranking}
     <h3>リポジトリ別の消費</h3>{repo_table}
     <h3>セッション詳細（リポジトリ別・消費順）</h3>{"".join(details)}</section>"""
-    labels = {
-        "invalid_lines": "不正・書込途中の行",
-        "unreadable_files": "読取不可ファイル",
-        "unsupported_files": "未対応形式のファイル",
-        "usage_without_timestamp": "日時不明の使用量",
-        "corrupt_compressed_files": "破損または読取不可の圧縮ファイル（全体を除外）",
-        "zstd_unavailable_files": "Zstandard未読取（compression.zstd対応のPython 3.14以降が必要）",
-        "duplicate_files": "同名ログの圧縮版を重複除外",
-    }
-    warnings = " / ".join(f"{labels.get(k, k)}: {v}" for k, v in data["diagnostics"].items()) or "読取エラーなし"
+    warnings = " / ".join(f"{DIAGNOSTIC_LABELS.get(k, k)}: {v}" for k, v in data["diagnostics"].items()) or "読取エラーなし"
     return f"""<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
