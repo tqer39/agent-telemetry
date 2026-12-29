@@ -94,6 +94,12 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(owner(str(self.root / "gone")), "不明")
         self.assertEqual(owner(None), "不明")
 
+    def test_worktree_sibling_wins_over_an_enclosing_repository(self):
+        self.git_repo("outer")
+        self.git_repo("outer/app")
+        (self.root / "outer/app-worktrees").mkdir()
+        self.assertEqual(owner(str(self.root / "outer/app-worktrees/gone")), "example.com/team/outer/app")
+
     def test_unknown_usage_stays_in_the_totals(self):
         repo = self.git_repo("app")
         rows = [self.claude_row(cwd=str(repo / "gone"))]

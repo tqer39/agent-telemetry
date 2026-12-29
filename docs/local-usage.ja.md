@@ -31,6 +31,9 @@ mise run report --json > weekly.json   # リポジトリ × モデルの内訳�
 
 - `session-indexer` は、期間内に更新されたファイルの全期間分を合計します。このタスクは応答の時刻で期間を区切ります。
 - Codex の累積値（`session-indexer` が読む値）は、会話の圧縮に使った応答を含みません。このタスクは応答ごとの記録を読むので含みます。
+  応答ごとの記録がない古い形式では、このタスクも累積値を使うため含みません。
+- 記録の場所は `usage:report` と同じ `CLAUDE_CONFIG_DIR` と `CODEX_HOME` で変えます。
+  `session-indexer` 用の `CLAUDE_PROJECTS_DIR` と `CODEX_SESSIONS_DIR` は使いません。
 
 ## 使い方
 

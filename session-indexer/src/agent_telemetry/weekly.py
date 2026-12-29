@@ -29,10 +29,11 @@ def owner(cwd, recorded_remote=None):
             if parts[i : i + 2] == (".orca", "bots"):
                 return f"bot:{parts[i + 2]}"
         # A removed worktree still sits below its repository, or in a sibling "<repo>-worktrees" directory.
+        # Siblings come before other ancestors, which may be an unrelated repository that contains both.
+        siblings = [p.with_name(p.name.removesuffix("-worktrees")) for p in (path, *path.parents) if p.name.endswith("-worktrees")]
         existing = next((p for p in (path, *path.parents) if p.is_dir()), None)
-        places = [existing] if existing else []
-        places += [p.with_name(p.name.removesuffix("-worktrees")) for p in (path, *path.parents) if p.name.endswith("-worktrees")]
-        for place in places:
+        places = [existing, *siblings] if existing == path else [*siblings, existing]
+        for place in filter(None, places):
             found = repository(str(place))
             if not found["key"].startswith("cwd:"):
                 return found["label"]
