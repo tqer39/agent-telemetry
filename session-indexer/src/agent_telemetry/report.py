@@ -20,6 +20,7 @@ DIAGNOSTIC_LABELS = {
     "usage_without_timestamp": "日時不明の使用量",
     "corrupt_compressed_files": "破損または読取不可の圧縮ファイル（全体を除外）",
     "zstd_unavailable_files": "Zstandard未読取（compression.zstd対応のPython 3.14以降が必要）",
+    "estimated_responses": "累積値の差分から推定した応答（応答数と文脈は目安）",
     "duplicate_files": "同名ログの圧縮版を重複除外",
 }
 

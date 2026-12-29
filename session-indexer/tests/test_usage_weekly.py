@@ -36,11 +36,11 @@ class WeeklyTests(unittest.TestCase):
             "message": {"id": message, "model": "claude-test", "content": "SECRET PROMPT", "usage": counts | usage},
         }
 
-    def codex_rows(self, cwd="/missing/place", remote=None):
+    def codex_rows(self, cwd="/missing/place", remote=None, session="c1"):
         at = (self.now - timedelta(days=1)).isoformat()
         usage = {"input_tokens": 100, "cached_input_tokens": 70, "cache_write_input_tokens": 10, "output_tokens": 7}
         return [
-            {"type": "session_meta", "timestamp": at, "payload": {"id": "c1", "cwd": cwd, "git": {"repository_url": remote}}},
+            {"type": "session_meta", "timestamp": at, "payload": {"id": session, "cwd": cwd, "git": {"repository_url": remote}}},
             {"type": "turn_context", "timestamp": at, "payload": {"model": "gpt-test"}},
             {"type": "token_usage_record", "timestamp": at, "payload": {"response_id": "r1", "usage": usage}},
             {"type": "event_msg", "timestamp": at, "payload": {"type": "token_count", "info": {"total_token_usage": usage}}},
@@ -73,6 +73,18 @@ class WeeklyTests(unittest.TestCase):
         )
         self.assertEqual([(m["provider"], m["model"]) for m in data["models"]], [("codex", "gpt-test")])
 
+    def test_codex_forks_count_responses_once_but_keep_cumulative_sessions_apart(self):
+        for name in ("c1", "c2"):
+            self.write(self.codex / f"sessions/{name}.jsonl", self.codex_rows(session=name))
+        data = self.build()
+        self.assertEqual((data["total"]["current"]["responses"], data["diagnostics"].get("estimated_responses")), (1, None))
+        for name in ("c1", "c2"):
+            rows = [r for r in self.codex_rows(session=name) if r["type"] != "token_usage_record"]
+            self.write(self.codex / f"sessions/{name}.jsonl", rows)
+        data = self.build()
+        self.assertEqual((data["total"]["current"]["total"], data["diagnostics"]["estimated_responses"]), (214, 2))
+        self.assertIn("推定した応答", render_text(data))
+
     def test_periods_are_rolling_and_older_usage_is_ignored(self):
         rows = [self.claude_row(f"m{d}", days_ago=d) for d in (1, 6.9, 7.1, 13.9, 14.1)]
         for row, output in zip(rows, (1, 2, 4, 8, 16), strict=True):
@@ -99,6 +111,8 @@ class WeeklyTests(unittest.TestCase):
         self.git_repo("outer/app")
         (self.root / "outer/app-worktrees").mkdir()
         self.assertEqual(owner(str(self.root / "outer/app-worktrees/gone")), "example.com/team/outer/app")
+        nested = self.git_repo("outer/app-worktrees/live/nested")
+        self.assertEqual(owner(str(nested / "gone")), "example.com/team/outer/app-worktrees/live/nested")
 
     def test_unknown_usage_stays_in_the_totals(self):
         repo = self.git_repo("app")

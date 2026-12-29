@@ -29,14 +29,13 @@ def owner(cwd, recorded_remote=None):
             if parts[i : i + 2] == (".orca", "bots"):
                 return f"bot:{parts[i + 2]}"
         # A removed worktree still sits below its repository, or in a sibling "<repo>-worktrees" directory.
-        # Siblings come before other ancestors, which may be an unrelated repository that contains both.
-        siblings = [p.with_name(p.name.removesuffix("-worktrees")) for p in (path, *path.parents) if p.name.endswith("-worktrees")]
-        existing = next((p for p in (path, *path.parents) if p.is_dir()), None)
-        places = [existing, *siblings] if existing == path else [*siblings, existing]
-        for place in filter(None, places):
-            found = repository(str(place))
-            if not found["key"].startswith("cwd:"):
-                return found["label"]
+        # The nearest match wins, so an unrelated repository that encloses both is only the last resort.
+        for p in (path, *path.parents):
+            root = p.with_name(p.name.removesuffix("-worktrees")) if p.name.endswith("-worktrees") and not (p / ".git").exists() else p
+            if (root / ".git").exists():
+                found = repository(str(root))
+                if not found["key"].startswith("cwd:"):
+                    return found["label"]
     # The local origin comes first because a recorded URL can predate a repository rename.
     return remote_name(recorded_remote) or UNKNOWN
 
@@ -71,12 +70,14 @@ def collect(claude_root, codex_root, since, diagnostics):
                         diagnostics["unreadable_files"] += 1
                         continue
                     for _, _, records, trace in states:
-                        for key, _, sid, dt, model, counts, _ in records:
+                        for key, _, sid, dt, model, counts, evidence in records:
                             if dt is None:
                                 diagnostics["usage_without_timestamp"] += 1
                                 continue
-                            # Resumed and forked Claude sessions copy earlier responses under a new session id.
-                            key = (provider, key[2]) if provider == "claude" else key
+                            # Resumed and forked sessions copy earlier responses under a new session id.
+                            # Old cumulative Codex counters have no response id, so they stay separate per session.
+                            estimated = evidence["format"] == "codex_cumulative_delta"
+                            key = key if estimated else (provider, key[2])
                             old = responses.get(key)
                             if old:
                                 old["counts"] = {k: max(old["counts"][k], counts[k]) for k in FIELDS}
@@ -88,6 +89,7 @@ def collect(claude_root, codex_root, since, diagnostics):
                                 "at": dt,
                                 "model": model,
                                 "counts": counts,
+                                "estimated": estimated,
                                 "owner": (trace["cwd"], trace["recorded_remote"]),
                             }
                     break
@@ -113,6 +115,7 @@ def build(claude_root, codex_root, days=7, top=10, now=None):
         amount = sum(counts.values())
         if not amount:
             continue
+        diagnostics["estimated_responses"] += r["estimated"]
         period = "current" if r["at"] >= middle else "previous"
         name = owner(*r["owner"])
         model = (r["provider"], r["model"])
@@ -156,7 +159,7 @@ def build(claude_root, codex_root, days=7, top=10, now=None):
         "models": rows(models, ("provider", "model")),
         "breakdown": rows(breakdown, ("repository", "provider", "model")),
         "largest_contexts": sorted(sessions.values(), key=lambda s: (-s["peak_context"], s["session_id"]))[:top],
-        "diagnostics": dict(diagnostics),
+        "diagnostics": {k: v for k, v in diagnostics.items() if v},
     }
 
 
@@ -224,8 +227,7 @@ def render_text(data):
     if data["diagnostics"]:
         lines += [
             "",
-            "読み取れなかった記録など: "
-            + " / ".join(f"{DIAGNOSTIC_LABELS.get(k, k)}: {v}" for k, v in sorted(data["diagnostics"].items())),
+            "記録の注意点: " + " / ".join(f"{DIAGNOSTIC_LABELS.get(k, k)}: {v}" for k, v in sorted(data["diagnostics"].items())),
         ]
     return "\n".join(lines)
 
