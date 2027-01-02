@@ -7,5 +7,5 @@
   "gitignoreUrl": "https://www.toptal.com/developers/gitignore/api/python,linux,macos,windows",
   "goVersion": "",
   "pythonVersion": "3.15.3",
-  "uvVersion": "0.13.15"
+  "uvVersion": "0.14.0"
 }
