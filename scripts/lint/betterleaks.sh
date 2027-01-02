@@ -19,4 +19,5 @@ for file in "$@"; do
         git show ":$file" > "$scan_dir/$file"
     fi
 done
-betterleaks dir --no-banner --redact --exit-code 1 --validation=false "$scan_dir"
+# v2 prints findings by default, and --redact leaves other values on the same line readable in public CI logs.
+betterleaks fs --silent --redact --exit-code 1 --validate=false --analyze=false "$scan_dir"
