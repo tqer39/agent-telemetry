@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-RENOVATE_VERSION = "44.264.1"
+RENOVATE_VERSION = "45.43.9"
 
 
 def main(args: list[str] | None = None) -> int:
