@@ -4,6 +4,9 @@ import importlib.util
 import json
 import os
 import re
+import secrets
+import shutil
+import string
 import subprocess
 from pathlib import Path
 
@@ -119,8 +122,6 @@ def test_renovate_manager_finds_the_runtime_version_pin():
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shell fixture")
 @pytest.mark.parametrize("xdg_data_home", [None, "", "relative-data"])
 def test_client_check_uses_pinned_python_when_system_python_is_too_old(tmp_path, monkeypatch, xdg_data_home):
-    import shutil
-
     mise = shutil.which("mise")
     assert mise is not None
     fake_python = tmp_path / "python3"
@@ -145,3 +146,39 @@ def test_client_check_uses_pinned_python_when_system_python_is_too_old(tmp_path,
     )
     assert result.returncode == 0, "client:check should use the configured Python runtime"
     assert "Dry run only" in result.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell fixture")
+@pytest.mark.parametrize("case", ["clean", "staged", "all-files", "scanner-error"])
+def test_secret_scan_fails_without_printing_details(tmp_path, case):
+    """Run the real pinned scanner; its output may contain secrets, paths and rule IDs."""
+    mise = shutil.which("mise")
+    assert mise is not None
+    token = "ghp_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    neighbor = f"neighbor-{secrets.token_hex(8)}"
+    # Git hooks export GIT_DIR and similar, which would redirect the fixture to this repository.
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "BETTERLEAKS_"))}
+    git = ["git", "-C", str(tmp_path)]
+    subprocess.run([*git, "init", "-q"], env=env, check=True)  # noqa: S603 -- fixed fixture command
+    target = tmp_path / "private-name.env"
+    target.write_text("ok\n" if case in ("clean", "scanner-error") else f"password={neighbor} token={token}\n")
+    subprocess.run([*git, "add", target.name], env=env, check=True)  # noqa: S603 -- fixed fixture command
+    if case == "staged":
+        target.write_text("ok\n")  # the secret remains only in the index
+    if case == "all-files":
+        env["BETTERLEAKS_ALL_FILES"] = "true"
+    if case == "scanner-error":
+        env["BETTERLEAKS_CONFIG"] = str(tmp_path / "private-missing.toml")
+    root = SCRIPT.parents[2]
+    result = subprocess.run(  # noqa: S603 -- fixed local script, no user input
+        [mise, "-C", str(root), "exec", "--", "bash", "-c", 'cd "$1" && exec bash "$2" "$3"', "_"]
+        + [str(tmp_path), str(root / "scripts/lint/betterleaks.sh"), target.name],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (result.returncode == 0) is (case == "clean")
+    expected = "passed." if case == "clean" else "failed (finding or scanner error); inspect locally in a private terminal."
+    assert result.stdout == f"Secret scan {expected}\n"
+    assert result.stderr == ""
