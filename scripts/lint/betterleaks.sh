@@ -19,4 +19,12 @@ for file in "$@"; do
         git show ":$file" > "$scan_dir/$file"
     fi
 done
-betterleaks dir --no-banner --redact --exit-code 1 --validation=false "$scan_dir"
+# Findings and diagnostics can both contain secrets, so show only a fixed result (see .standards/rules.md).
+scan_status=0
+betterleaks fs --silent --redact --exit-code 1 --validate=false --analyze=false "$scan_dir" >/dev/null 2>&1 || scan_status=$?
+if [[ "$scan_status" -eq 0 ]]; then
+    echo "Secret scan passed."
+else
+    echo "Secret scan failed (finding or scanner error); inspect locally in a private terminal."
+fi
+exit "$scan_status"
